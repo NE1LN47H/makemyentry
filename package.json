@@ -1,0 +1,15 @@
+{
+  "name": "makemyentry",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "lint": "turbo lint"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14",
+    "typescript": "^7.0.2"
+  },
+  "packageManager": "pnpm@12.28.0"
+}

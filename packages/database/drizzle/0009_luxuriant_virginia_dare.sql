@@ -1,0 +1,3 @@
+ALTER TABLE "ticket_types" ADD COLUMN "quantity_sold" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "ticket_types" ADD COLUMN "quantity_reserved" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "ticket_types" ADD CONSTRAINT "ticket_types_valid_inventory" CHECK ("ticket_types"."quantity_sold" >= 0 AND "ticket_types"."quantity_reserved" >= 0 AND "ticket_types"."quantity_sold" + "ticket_types"."quantity_reserved" <= "ticket_types"."quantity");
