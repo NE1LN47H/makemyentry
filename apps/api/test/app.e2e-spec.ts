@@ -1,12 +1,45 @@
+import {
+  Body,
+  Controller,
+  Get,
+  INestApplication,
+  NotFoundException,
+  Post,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { IsString, MinLength } from 'class-validator';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { vi } from 'vitest';
 import { AppModule } from './../src/app.module.js';
+import { configureApp } from './../src/app.setup.js';
 import { DatabaseService } from './../src/database/database.service.js';
 
-describe('AppController (e2e)', () => {
+class TestPayloadDto {
+  @IsString()
+  @MinLength(3)
+  name: string;
+}
+
+@Controller('test-foundation')
+class TestFoundationController {
+  @Post('validate')
+  validate(@Body() body: TestPayloadDto) {
+    return { received: body.name };
+  }
+
+  @Get('crash')
+  crash() {
+    throw new Error('sensitive internal failure');
+  }
+
+  @Get('missing')
+  missing() {
+    throw new NotFoundException('Resource not found');
+  }
+}
+
+describe('API Foundation (e2e)', () => {
   let app: INestApplication<App>;
   let executeMock: ReturnType<typeof vi.fn>;
 
@@ -20,6 +53,7 @@ describe('AppController (e2e)', () => {
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
+      controllers: [TestFoundationController],
     })
       .overrideProvider(DatabaseService)
       .useValue({
@@ -30,18 +64,74 @@ describe('AppController (e2e)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication();
+    configureApp(app);
     await app.init();
   });
 
-  it('/health/db (GET)', () => {
+  it('serves routes under /api/v1 prefix', () => {
     return request(app.getHttpServer())
-      .get('/health/db')
+      .get('/api/v1/health/db')
       .expect(200)
       .expect({
         status: 'connected',
         database: 'makemyentry_test',
         serverTime: '2026-12-09T12:00:00.000Z',
       });
+  });
+
+  it('does not expose routes without /api/v1 prefix', () => {
+    return request(app.getHttpServer()).get('/health/db').expect(404);
+  });
+
+  it('formats NestJS NotFoundException in normalized error shape', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/test-foundation/missing')
+      .expect(404);
+
+    expect(res.body).toEqual({
+      statusCode: 404,
+      error: 'Not Found',
+      message: 'Resource not found',
+      path: '/api/v1/test-foundation/missing',
+      timestamp: expect.any(String),
+    });
+  });
+
+  it('rejects unknown DTO properties via global ValidationPipe', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/test-foundation/validate')
+      .send({ name: 'Alice', extraField: 'not-allowed' })
+      .expect(400);
+
+    expect(res.body).toEqual(
+      expect.objectContaining({
+        statusCode: 400,
+        error: 'Bad Request',
+        path: '/api/v1/test-foundation/validate',
+      }),
+    );
+  });
+
+  it('accepts valid DTO payload', () => {
+    return request(app.getHttpServer())
+      .post('/api/v1/test-foundation/validate')
+      .send({ name: 'Alice' })
+      .expect(201)
+      .expect({ received: 'Alice' });
+  });
+
+  it('hides internal error messages on unhandled 500 errors', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/test-foundation/crash')
+      .expect(500);
+
+    expect(res.body).toEqual({
+      statusCode: 500,
+      error: 'Internal Server Error',
+      message: 'Internal server error',
+      path: '/api/v1/test-foundation/crash',
+      timestamp: expect.any(String),
+    });
   });
 
   afterEach(async () => {
