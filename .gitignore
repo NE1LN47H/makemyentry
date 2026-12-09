@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+
+# Turborepo
+.turbo/
+
+# Build outputs (NestJS, Next.js, TypeScript packages)
+dist/
+build/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Testing & coverage (Vitest)
+coverage/
+
+# Debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
