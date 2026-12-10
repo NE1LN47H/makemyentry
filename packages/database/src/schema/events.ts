@@ -14,6 +14,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { organizers } from './organizers.js';
 import { users } from './users.js';
+import { venues } from './venues.js';
 
 export const eventStatusEnum = pgEnum('event_status', [
   'draft',
@@ -25,6 +26,12 @@ export const eventStatusEnum = pgEnum('event_status', [
 export const eventVisibilityEnum = pgEnum('event_visibility', [
   'public',
   'private',
+]);
+
+export const eventFormatEnum = pgEnum('event_format', [
+  'in_person',
+  'online',
+  'hybrid',
 ]);
 
 export const events = pgTable(
@@ -39,6 +46,13 @@ export const events = pgTable(
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
+
+    venueId: uuid('venue_id')
+      .references(() => venues.id, { onDelete: 'restrict' }),
+
+    format: eventFormatEnum('format')
+      .default('in_person')
+      .notNull(),
 
     title: varchar('title', { length: 200 }).notNull(),
 
@@ -96,6 +110,9 @@ export const events = pgTable(
 
     index('events_public_discovery_idx')
       .on(table.status, table.visibility, table.startsAt),
+
+    index('events_venue_id_idx')
+      .on(table.venueId),
 
     check(
       'events_valid_date_range',
