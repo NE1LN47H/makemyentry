@@ -7,6 +7,7 @@ import {
   text,
   timestamp,
   uniqueIndex,
+  index,
   check,
 } from 'drizzle-orm/pg-core';
 
@@ -83,11 +84,18 @@ export const events = pgTable(
       withTimezone: true,
     })
       .defaultNow()
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
     uniqueIndex('events_organizer_slug_unique')
       .on(table.organizerId, table.slug),
+
+    index('events_organizer_status_starts_idx')
+      .on(table.organizerId, table.status, table.startsAt),
+
+    index('events_public_discovery_idx')
+      .on(table.status, table.visibility, table.startsAt),
 
     check(
       'events_valid_date_range',

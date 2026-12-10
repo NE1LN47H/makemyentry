@@ -78,6 +78,13 @@
       "when": 1796883513274,
       "tag": "0010_clean_killmonger",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796910037464,
+      "tag": "0011_wooden_black_widow",
+      "breakpoints": true
     }
   ]
 }

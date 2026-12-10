@@ -7,6 +7,7 @@ import {
   integer,
   timestamp,
   check,
+  index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
@@ -67,11 +68,22 @@ export const bookings = pgTable(
       withTimezone: true,
     })
       .defaultNow()
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
     uniqueIndex('bookings_reference_unique')
       .on(table.bookingReference),
+
+    index('bookings_user_id_idx')
+      .on(table.userId),
+
+    index('bookings_event_status_idx')
+      .on(table.eventId, table.status),
+
+    index('bookings_pending_expires_idx')
+      .on(table.expiresAt)
+      .where(sql`${table.status} = 'pending'`),
 
     check(
       'bookings_valid_amounts',
