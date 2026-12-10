@@ -34,5 +34,6 @@ export const organizers = pgTable('organizers', {
     withTimezone: true,
   })
     .defaultNow()
+    .$onUpdate(() => new Date())
     .notNull(),
 });

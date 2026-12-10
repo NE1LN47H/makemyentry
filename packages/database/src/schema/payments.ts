@@ -7,6 +7,7 @@ import {
   integer,
   timestamp,
   check,
+  index,
   uniqueIndex,
   text,
 } from 'drizzle-orm/pg-core';
@@ -71,11 +72,18 @@ export const payments = pgTable(
       withTimezone: true,
     })
       .defaultNow()
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
     uniqueIndex('payments_provider_payment_unique')
       .on(table.provider, table.providerPaymentId),
+
+    index('payments_booking_id_idx')
+      .on(table.bookingId),
+
+    index('payments_provider_order_idx')
+      .on(table.provider, table.providerOrderId),
 
     check(
       'payments_valid_amount',

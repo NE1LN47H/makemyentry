@@ -1,4 +1,5 @@
 
+import { sql } from 'drizzle-orm';
 import {
   pgTable,
   uuid,
@@ -32,9 +33,10 @@ export const users = pgTable(
       withTimezone: true,
     })
       .defaultNow()
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
-    uniqueIndex('users_email_unique').on(table.email),
+    uniqueIndex('users_email_unique').on(sql`lower(${table.email})`),
   ],
 );

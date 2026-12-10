@@ -7,6 +7,7 @@ import {
   integer,
   timestamp,
   check,
+  index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
@@ -64,11 +65,15 @@ quantityReserved: integer('quantity_reserved').default(0).notNull(),
       withTimezone: true,
     })
       .defaultNow()
+      .$onUpdate(() => new Date())
       .notNull(),
   },
   (table) => [
     uniqueIndex('ticket_types_event_name_unique')
       .on(table.eventId, table.name),
+
+    index('ticket_types_event_id_idx')
+      .on(table.eventId),
 
     check(
       'ticket_types_valid_price',
