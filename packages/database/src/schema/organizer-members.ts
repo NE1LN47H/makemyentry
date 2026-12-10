@@ -1,14 +1,24 @@
-
+import { sql } from 'drizzle-orm';
 import {
+  check,
   pgTable,
-  uuid,
-  varchar,
   timestamp,
   uniqueIndex,
+  uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 
 import { users } from './users.js';
 import { organizers } from './organizers.js';
+
+export const ORGANIZER_ROLES = [
+  'owner',
+  'admin',
+  'event_manager',
+  'staff',
+] as const;
+
+export type OrganizerRole = (typeof ORGANIZER_ROLES)[number];
 
 export const organizerMembers = pgTable(
   'organizer_members',
@@ -34,5 +44,14 @@ export const organizerMembers = pgTable(
   (table) => [
     uniqueIndex('organizer_members_unique')
       .on(table.organizerId, table.userId),
+
+    uniqueIndex('organizer_members_single_owner_unique')
+      .on(table.organizerId)
+      .where(sql`${table.role} = 'owner'`),
+
+    check(
+      'organizer_members_valid_role',
+      sql`${table.role} IN ('owner', 'admin', 'event_manager', 'staff')`,
+    ),
   ],
 );
