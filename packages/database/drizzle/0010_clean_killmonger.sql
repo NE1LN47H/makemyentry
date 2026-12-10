@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "organizer_members_single_owner_unique" ON "organizer_members" USING btree ("organizer_id") WHERE "organizer_members"."role" = 'owner';--> statement-breakpoint
+ALTER TABLE "organizer_members" ADD CONSTRAINT "organizer_members_valid_role" CHECK ("organizer_members"."role" IN ('owner', 'admin', 'event_manager', 'staff'));
