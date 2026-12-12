@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { resolve } from 'node:path';
 
 import { AdminModule } from './admin/admin.module.js';
@@ -26,6 +28,12 @@ import { VenuesModule } from './venues/venues.module.js';
         resolve(process.cwd(), '../../.env'),
       ],
     }),
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60_000,
+        limit: 120,
+      },
+    ]),
     DatabaseModule,
     NotificationsModule,
     HealthModule,
@@ -40,6 +48,12 @@ import { VenuesModule } from './venues/venues.module.js';
     PaymentsModule,
     TicketsModule,
     CheckInModule,
+  ],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
   ],
 })
 export class AppModule {}

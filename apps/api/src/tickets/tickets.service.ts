@@ -1,15 +1,20 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   bookingItems,
   bookings,
   events,
   tickets,
   ticketTypes,
+  users,
   venues,
 } from '@makemyentry/database';
 import { and, desc, eq } from 'drizzle-orm';
 import { randomBytes } from 'node:crypto';
 import { DatabaseService } from '../database/database.service.js';
+import {
+  EMAIL_SENDER,
+  type EmailSender,
+} from '../notifications/email-sender.interface.js';
 
 export type TicketsDbTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
@@ -17,7 +22,59 @@ export type TicketsDbTransaction = Parameters<
 
 @Injectable()
 export class TicketsService {
-  constructor(private readonly databaseService: DatabaseService) {}
+  private readonly logger = new Logger(TicketsService.name);
+
+  constructor(
+    private readonly databaseService: DatabaseService,
+    @Inject(EMAIL_SENDER) private readonly emailSender: EmailSender,
+  ) {}
+
+  /**
+   * Sends a booking confirmation email with ticket count and booking reference.
+   * Logs and swallows delivery errors so transient email issues never roll back
+   * confirmed bookings or trigger webhook retries.
+   */
+  async sendBookingConfirmationEmail(bookingId: string): Promise<void> {
+    try {
+      const [row] = await this.databaseService.db
+        .select({
+          bookingReference: bookings.bookingReference,
+          totalInPaise: bookings.totalInPaise,
+          userEmail: users.email,
+          userName: users.name,
+          eventTitle: events.title,
+          eventStartsAt: events.startsAt,
+        })
+        .from(bookings)
+        .innerJoin(users, eq(bookings.userId, users.id))
+        .innerJoin(events, eq(bookings.eventId, events.id))
+        .where(and(eq(bookings.id, bookingId), eq(bookings.status, 'confirmed')))
+        .limit(1);
+
+      if (!row) return;
+
+      const issuedTickets = await this.databaseService.db
+        .select({ ticketCode: tickets.ticketCode })
+        .from(tickets)
+        .where(eq(tickets.bookingId, bookingId));
+
+      const amountLabel =
+        row.totalInPaise === 0
+          ? 'Free'
+          : `INR ${(row.totalInPaise / 100).toFixed(2)}`;
+
+      await this.emailSender.send({
+        to: row.userEmail,
+        subject: `Booking Confirmed: ${row.eventTitle} (${row.bookingReference})`,
+        html: `<p>Hi ${row.userName},</p><p>Your booking <strong>${row.bookingReference}</strong> for <strong>${row.eventTitle}</strong> is confirmed (${issuedTickets.length} ticket(s), ${amountLabel}).</p><p>Open your MakeMyEntry Ticket Wallet to view your QR pass.</p>`,
+        text: `Hi ${row.userName}, your booking ${row.bookingReference} for ${row.eventTitle} is confirmed (${issuedTickets.length} ticket(s), ${amountLabel}).`,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Failed to send booking confirmation email for ${bookingId}: ${error instanceof Error ? error.message : 'unknown error'}`,
+      );
+    }
+  }
 
   /**
    * Issues individual digital tickets with opaque, PII-free QR tokens for a

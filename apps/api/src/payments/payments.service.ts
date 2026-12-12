@@ -172,7 +172,9 @@ export class PaymentsService {
       eventIdHeader?.trim() || payload.id?.trim() || payloadHash;
     const eventType = payload.event ?? 'unknown';
 
-    return this.database.db.transaction(async (tx) => {
+    let confirmedBookingId: string | null = null;
+
+    const outcome = await this.database.db.transaction(async (tx) => {
       const [insertedEvent] = await tx
         .insert(webhookEvents)
         .values({
@@ -316,6 +318,7 @@ export class PaymentsService {
           .where(eq(payments.id, payment.id));
 
         await this.ticketsService.issueTicketsForBooking(tx, lockedBooking.id);
+        confirmedBookingId = lockedBooking.id;
 
         await markWebhook('processed');
         return { received: true, status: 'processed' };
@@ -346,5 +349,13 @@ export class PaymentsService {
       await markWebhook('ignored', `Unhandled event type: ${eventType}`);
       return { received: true, status: 'ignored' };
     });
+
+    if (confirmedBookingId) {
+      await this.ticketsService.sendBookingConfirmationEmail(
+        confirmedBookingId,
+      );
+    }
+
+    return outcome;
   }
 }

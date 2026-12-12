@@ -10,6 +10,7 @@ import {
   UseGuards,
   type RawBodyRequest,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import {
@@ -38,6 +39,7 @@ export class WebhooksController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
   @Post('razorpay')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   handleRazorpay(
     @Req() req: RawBodyRequest<Request>,
