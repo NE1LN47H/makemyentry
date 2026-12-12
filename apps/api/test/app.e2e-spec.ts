@@ -44,12 +44,9 @@ describe('API Foundation (e2e)', () => {
   let executeMock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    executeMock = vi.fn().mockResolvedValue([
-      {
-        database: 'makemyentry_test',
-        server_time: '2026-12-09T12:00:00.000Z',
-      },
-    ]);
+    process.env.JWT_ACCESS_SECRET ??=
+      'test-only-jwt-access-secret-minimum-32-chars';
+    executeMock = vi.fn().mockResolvedValue([{ '?column?': 1 }]);
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -68,19 +65,39 @@ describe('API Foundation (e2e)', () => {
     await app.init();
   });
 
-  it('serves routes under /api/v1 prefix', () => {
+  it('serves liveness at GET /api/v1/health', () => {
     return request(app.getHttpServer())
-      .get('/api/v1/health/db')
+      .get('/api/v1/health')
       .expect(200)
-      .expect({
-        status: 'connected',
-        database: 'makemyentry_test',
-        serverTime: '2026-12-09T12:00:00.000Z',
-      });
+      .expect({ status: 'ok' });
   });
 
-  it('does not expose routes without /api/v1 prefix', () => {
-    return request(app.getHttpServer()).get('/health/db').expect(404);
+  it('serves readiness at GET /api/v1/health/ready without exposing DB metadata', () => {
+    return request(app.getHttpServer())
+      .get('/api/v1/health/ready')
+      .expect(200)
+      .expect({ status: 'ok', database: 'connected' });
+  });
+
+  it('returns 503 on GET /api/v1/health/ready when database fails', async () => {
+    executeMock.mockRejectedValueOnce(new Error('db down'));
+
+    const res = await request(app.getHttpServer())
+      .get('/api/v1/health/ready')
+      .expect(503);
+
+    expect(res.body).toEqual({
+      statusCode: 503,
+      error: 'Service Unavailable',
+      message: 'Database unavailable',
+      path: '/api/v1/health/ready',
+      timestamp: expect.any(String),
+    });
+  });
+
+  it('does not expose removed /api/v1/health/db or unprefixed /health', async () => {
+    await request(app.getHttpServer()).get('/api/v1/health/db').expect(404);
+    await request(app.getHttpServer()).get('/health').expect(404);
   });
 
   it('formats NestJS NotFoundException in normalized error shape', async () => {

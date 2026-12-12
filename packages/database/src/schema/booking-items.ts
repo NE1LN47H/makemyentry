@@ -5,6 +5,7 @@ import {
   integer,
   timestamp,
   check,
+  index,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
@@ -42,6 +43,9 @@ export const bookingItems = pgTable(
   (table) => [
     uniqueIndex('booking_items_booking_ticket_unique')
       .on(table.bookingId, table.ticketTypeId),
+
+    index('booking_items_ticket_type_id_idx')
+      .on(table.ticketTypeId),
 
     check(
       'booking_items_valid_quantity',

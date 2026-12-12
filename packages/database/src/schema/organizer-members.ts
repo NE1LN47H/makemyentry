@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  index,
   pgTable,
   timestamp,
   uniqueIndex,
@@ -44,6 +45,9 @@ export const organizerMembers = pgTable(
   (table) => [
     uniqueIndex('organizer_members_unique')
       .on(table.organizerId, table.userId),
+
+    index('organizer_members_user_id_idx')
+      .on(table.userId),
 
     uniqueIndex('organizer_members_single_owner_unique')
       .on(table.organizerId)

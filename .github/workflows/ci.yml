@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Build, Lint, Typecheck & Test
+    name: Build, Lint, Typecheck & Unit Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -42,11 +42,60 @@ jobs:
       - name: Lint workspace packages
         run: pnpm lint
 
-      - name: Typecheck API
-        run: pnpm --filter api exec tsc --noEmit
-
-      - name: Typecheck Web
-        run: pnpm --filter web exec tsc --noEmit
+      - name: Typecheck workspace packages
+        run: pnpm typecheck
 
       - name: Run API unit tests
         run: pnpm --filter api test
+
+      - name: Run API e2e tests
+        run: pnpm --filter api test:e2e
+
+  integration:
+    name: PostgreSQL Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: makemyentry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/makemyentry_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/makemyentry_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @makemyentry/database
+        run: pnpm --filter @makemyentry/database build
+
+      - name: Apply Drizzle migrations to test PostgreSQL
+        run: pnpm --filter @makemyentry/database db:migrate
+
+      - name: Run API PostgreSQL integration tests
+        run: pnpm --filter api test:int
