@@ -1,17 +1,33 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --bg-canvas: #eef2ee;
+  --bg-canvas-glow: rgba(74, 222, 128, 0.14);
   --bg-surface: #ffffff;
   --bg-surface-muted: #e4ebe5;
   --bg-obsidian: #0d1510;
   --bg-obsidian-soft: #152019;
   --text-primary: #0d1510;
   --text-secondary: #5b6b60;
-  --text-on-dark: #f4f7f4;
   --accent-mint: #4ade80;
   --accent-mint-hover: #3bcb70;
   --border-subtle: #d9e2da;
+}
+
+.dark {
+  --bg-canvas: #0d1510;
+  --bg-canvas-glow: rgba(74, 222, 128, 0.08);
+  --bg-surface: #152019;
+  --bg-surface-muted: #1c2a21;
+  --bg-obsidian: #090f0b;
+  --bg-obsidian-soft: #1d2b22;
+  --text-primary: #f4f7f4;
+  --text-secondary: #98aa9e;
+  --accent-mint: #4ade80;
+  --accent-mint-hover: #3bcb70;
+  --border-subtle: #26362c;
 }
 
 @theme inline {
@@ -33,12 +49,13 @@ body {
   background-color: var(--bg-canvas);
   background-image: radial-gradient(
     circle at 0% 0%,
-    rgba(74, 222, 128, 0.12) 0%,
-    rgba(238, 242, 238, 0) 42%
+    var(--bg-canvas-glow) 0%,
+    transparent 45%
   );
   color: var(--text-primary);
   font-family: var(--font-sans);
   min-height: 100vh;
+  transition: background-color 200ms ease, color 200ms ease;
 }
 
 .tabular-nums {

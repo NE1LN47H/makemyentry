@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Lock, Mail } from 'lucide-react';
+import { ThemeToggle } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
 import { ApiError } from '../../lib/api';
 
@@ -32,14 +33,17 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-surface rounded-3xl border border-line p-7 shadow-sm">
-        <Link href="/" className="inline-flex items-center gap-2 mb-6">
-          <span className="w-8 h-8 rounded-xl bg-obsidian text-mint flex items-center justify-center font-bold text-sm">
-            M
-          </span>
-          <span className="font-semibold text-lg tracking-tight">
-            MakeMyEntry
-          </span>
-        </Link>
+        <div className="flex items-center justify-between mb-6">
+          <Link href="/" className="inline-flex items-center gap-2">
+            <span className="w-8 h-8 rounded-xl bg-[#0D1510] text-mint flex items-center justify-center font-bold text-sm border border-white/15">
+              M
+            </span>
+            <span className="font-semibold text-lg tracking-tight">
+              MakeMyEntry
+            </span>
+          </Link>
+          <ThemeToggle />
+        </div>
 
         <h1 className="text-2xl font-bold tracking-tight mb-1">
           Welcome back
@@ -100,7 +104,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold py-3.5 px-5 text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+            className="w-full rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold py-3.5 px-5 text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
           >
             <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
             <ArrowRight className="w-4 h-4" />
