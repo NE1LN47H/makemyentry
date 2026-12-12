@@ -287,18 +287,18 @@ Use explicit DTOs and consistent response/error formats. Avoid exposing Drizzle 
 - [x] Neon PostgreSQL selected and connection tested.
 - [x] Drizzle package and initial schemas started.
 - [x] NestJS can execute a database query through Drizzle.
-- [ ] Root README, plan, and Antigravity operating instructions added.
-- [ ] Build/lint/typecheck scripts verified from the root.
-- [ ] CI workflow added for pull requests.
+- [x] Root README, plan, and Antigravity operating instructions added.
+- [x] Build/lint/typecheck scripts verified from the root.
+- [x] CI workflow added for pull requests.
 
 **Exit:** clean install and root build/typecheck succeed; local services start predictably; environment setup is documented.
 
 ### Phase 1 — Database and API foundation
-- [ ] Review all current migrations and live database schema.
-- [ ] Fix remaining schema gaps (event-to-venue relationship, role constraints, normalized email, indexes).
-- [ ] Add a tested database module with connection lifecycle and graceful shutdown.
-- [ ] Add API versioning, validation, error handling, logging, and health endpoints.
-- [ ] Add automated database integration-test setup.
+- [x] Review all current migrations and live database schema.
+- [x] Fix remaining schema gaps (event-to-venue relationship, role constraints, normalized email, indexes).
+- [x] Add a tested database module with connection lifecycle and graceful shutdown.
+- [x] Add API versioning, validation, error handling, logging, and health endpoints.
+- [x] Add automated database integration-test setup.
 
 **Exit:** API connects to Neon, schema is consistent, and tests prove basic CRUD/constraints.
 
