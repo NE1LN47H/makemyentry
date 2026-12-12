@@ -88,7 +88,7 @@ function MobileBottomNav({ dark }: { dark: boolean }) {
   return (
     <nav
       aria-label="Mobile Navigation"
-      className={`md:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-lg ${
+      className={`md:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-lg print:hidden ${
         dark
           ? 'bg-[#0D1510]/95 border-white/10 text-white'
           : 'bg-surface/95 border-line text-ink'
@@ -142,7 +142,7 @@ export function AppShell({
     >
       {/* Desktop Top Navigation */}
       <header
-        className={`hidden md:block sticky top-0 z-30 border-b backdrop-blur-md ${
+        className={`hidden md:block sticky top-0 z-30 border-b backdrop-blur-md print:hidden ${
           dark
             ? 'bg-[#0D1510]/90 border-white/10 text-white'
             : 'bg-canvas/85 border-line text-ink'
@@ -217,7 +217,7 @@ export function AppShell({
 
       {/* Mobile Compact Header Bar for Brand + Theme Toggle */}
       <div
-        className={`md:hidden flex items-center justify-between px-4 h-14 border-b ${
+        className={`md:hidden flex items-center justify-between px-4 h-14 border-b print:hidden ${
           dark
             ? 'bg-[#0D1510]/90 border-white/10 text-white'
             : 'bg-canvas/85 border-line text-ink'
