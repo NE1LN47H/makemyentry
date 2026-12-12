@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { BookingExpiryService } from '../bookings/booking-expiry.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { InventoryService } from '../ticket-types/inventory.service.js';
+import { TicketsService } from '../tickets/tickets.service.js';
 import type { CreatePaymentOrderDto } from './dto/create-payment-order.dto.js';
 import {
   PAYMENT_GATEWAY,
@@ -48,6 +49,7 @@ export class PaymentsService {
     private readonly config: ConfigService,
     private readonly bookingExpiryService: BookingExpiryService,
     private readonly inventoryService: InventoryService,
+    private readonly ticketsService: TicketsService,
   ) {}
 
   async createOrderForUser(userId: string, dto: CreatePaymentOrderDto) {
@@ -312,6 +314,8 @@ export class PaymentsService {
             providerPaymentId: providerPaymentId ?? payment.providerPaymentId,
           })
           .where(eq(payments.id, payment.id));
+
+        await this.ticketsService.issueTicketsForBooking(tx, lockedBooking.id);
 
         await markWebhook('processed');
         return { received: true, status: 'processed' };
