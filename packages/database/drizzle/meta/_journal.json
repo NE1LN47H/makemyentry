@@ -134,6 +134,13 @@
       "when": 1797063352791,
       "tag": "0018_nifty_otto_octavius",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797063749851,
+      "tag": "0019_ambitious_the_stranger",
+      "breakpoints": true
     }
   ]
 }

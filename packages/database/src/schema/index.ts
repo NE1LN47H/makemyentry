@@ -13,3 +13,5 @@ export * from './bookings.js';
 export * from './booking-items.js';
 export * from './payments.js';
 export * from './webhook-events.js';
+export * from './tickets.js';
+export * from './check-ins.js';

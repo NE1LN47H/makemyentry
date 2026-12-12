@@ -4,6 +4,7 @@ import {
   events,
   organizerMembers,
   organizers,
+  tickets,
   ticketTypes,
   users,
 } from '@makemyentry/database';
@@ -48,6 +49,9 @@ describe('Bookings Lifecycle, Free Path, IDOR & Expiry (integration)', () => {
 
   afterAll(async () => {
     if (createdEventIds.length > 0) {
+      await testDb.db
+        .delete(tickets)
+        .where(inArray(tickets.eventId, createdEventIds));
       const eventBookings = await testDb.db
         .select({ id: bookings.id })
         .from(bookings)

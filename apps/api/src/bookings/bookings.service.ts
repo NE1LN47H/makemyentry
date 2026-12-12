@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { hashOpaqueToken } from '../auth/auth.constants.js';
 import { DatabaseService } from '../database/database.service.js';
 import { InventoryService } from '../ticket-types/inventory.service.js';
+import { TicketsService } from '../tickets/tickets.service.js';
 import type { CreateBookingDto } from './dto/create-booking.dto.js';
 
 const RESERVATION_HOLD_MS = 15 * 60 * 1000;
@@ -31,6 +32,7 @@ export class BookingsService {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly inventoryService: InventoryService,
+    private readonly ticketsService: TicketsService,
   ) {}
 
   async create(userId: string, dto: CreateBookingDto) {
@@ -113,6 +115,10 @@ export class BookingsService {
           })),
         )
         .returning();
+
+      if (isFreeBooking) {
+        await this.ticketsService.issueTicketsForBooking(tx, booking.id);
+      }
 
       return {
         ...booking,
