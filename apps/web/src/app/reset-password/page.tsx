@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState, type FormEvent } from 'react';
 import { CheckCircle2, Lock } from 'lucide-react';
+import { ThemeToggle } from '../../components/app-shell';
 import { apiFetch, ApiError } from '../../lib/api';
 
 function ResetPasswordForm() {
@@ -36,9 +37,12 @@ function ResetPasswordForm() {
 
   return (
     <div className="w-full max-w-md bg-surface rounded-3xl border border-line p-7 shadow-sm">
-      <h1 className="text-2xl font-bold tracking-tight mb-1">
-        Set a new password
-      </h1>
+      <div className="flex items-center justify-between mb-1">
+        <h1 className="text-2xl font-bold tracking-tight">
+          Set a new password
+        </h1>
+        <ThemeToggle />
+      </div>
       <p className="text-sm text-ink-muted mb-6">
         Choose a strong password for your MakeMyEntry account.
       </p>
@@ -46,12 +50,12 @@ function ResetPasswordForm() {
       {done ? (
         <div className="space-y-4">
           <div className="rounded-2xl bg-surface-muted p-4 flex items-start gap-3 text-sm">
-            <CheckCircle2 className="w-5 h-5 text-obsidian shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-5 h-5 text-mint shrink-0 mt-0.5" />
             <p>Your password has been updated. All old sessions were signed out.</p>
           </div>
           <Link
             href="/login"
-            className="block text-center w-full rounded-full bg-mint text-obsidian font-semibold py-3.5 text-sm"
+            className="block text-center w-full rounded-full bg-mint text-[#0D1510] font-semibold py-3.5 text-sm"
           >
             Sign In
           </Link>
@@ -59,7 +63,7 @@ function ResetPasswordForm() {
       ) : (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {error && (
-            <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+            <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200">
               {error}
             </div>
           )}
@@ -86,7 +90,7 @@ function ResetPasswordForm() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold py-3.5 text-sm"
+            className="w-full rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold py-3.5 text-sm"
           >
             {submitting ? 'Updating...' : 'Update Password'}
           </button>

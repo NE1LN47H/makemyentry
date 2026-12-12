@@ -13,10 +13,11 @@ import {
 } from '../../lib/api';
 
 const STATUS_BADGE: Record<string, string> = {
-  confirmed: 'bg-mint/25 text-obsidian',
-  pending: 'bg-amber-100 text-amber-900',
+  confirmed: 'bg-mint text-[#0D1510]',
+  pending:
+    'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200',
   expired: 'bg-surface-muted text-ink-muted',
-  cancelled: 'bg-red-100 text-red-800',
+  cancelled: 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-200',
   refunded: 'bg-surface-muted text-ink-muted',
 };
 
@@ -60,7 +61,7 @@ export default function BookingsPage() {
             </p>
             <Link
               href="/login"
-              className="inline-block rounded-full bg-mint text-obsidian font-semibold px-6 py-2.5 text-sm"
+              className="inline-block rounded-full bg-mint text-[#0D1510] font-semibold px-6 py-2.5 text-sm"
             >
               Sign In
             </Link>
@@ -83,7 +84,7 @@ export default function BookingsPage() {
             </p>
             <Link
               href="/"
-              className="inline-block rounded-full bg-mint text-obsidian font-semibold px-5 py-2.5 text-sm"
+              className="inline-block rounded-full bg-mint text-[#0D1510] font-semibold px-5 py-2.5 text-sm"
             >
               Discover Events
             </Link>
@@ -126,7 +127,7 @@ export default function BookingsPage() {
                   {bk.status === 'pending' && (
                     <Link
                       href={`/checkout/${bk.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold px-4 py-2 text-xs"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-4 py-2 text-xs"
                     >
                       <Clock className="w-3.5 h-3.5" />
                       Complete Payment
@@ -135,7 +136,7 @@ export default function BookingsPage() {
                   {bk.status === 'confirmed' && (
                     <Link
                       href="/tickets"
-                      className="inline-flex items-center gap-1.5 rounded-full bg-obsidian text-white font-semibold px-4 py-2 text-xs"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-ink text-canvas font-semibold px-4 py-2 text-xs"
                     >
                       View Tickets <ArrowRight className="w-3.5 h-3.5" />
                     </Link>

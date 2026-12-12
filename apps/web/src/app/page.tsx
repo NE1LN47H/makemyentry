@@ -60,11 +60,19 @@ export default function DiscoverPage() {
     };
   }, [format, search]);
 
+  function toLocalDateKey(iso: string): string {
+    const d = new Date(iso);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
   const dateChips = useMemo(() => {
     const seen = new Map<string, { key: string; day: string; month: string }>();
     for (const ev of events) {
       const d = new Date(ev.startsAt);
-      const key = d.toISOString().slice(0, 10);
+      const key = toLocalDateKey(ev.startsAt);
       if (!seen.has(key)) {
         seen.set(key, {
           key,
@@ -78,9 +86,7 @@ export default function DiscoverPage() {
 
   const filteredEvents = useMemo(() => {
     if (selectedDay === 'all') return events;
-    return events.filter(
-      (ev) => ev.startsAt.slice(0, 10) === selectedDay,
-    );
+    return events.filter((ev) => toLocalDateKey(ev.startsAt) === selectedDay);
   }, [events, selectedDay]);
 
   const featured = filteredEvents[0] ?? null;
@@ -89,10 +95,10 @@ export default function DiscoverPage() {
   return (
     <AppShell>
       <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 md:pt-8">
-        {/* Mobile Greeting Header */}
-        <div className="flex items-center justify-between mb-5 md:mb-7">
+        {/* Greeting Bar (Desktop + Clean Mobile Subheader) */}
+        <div className="hidden md:flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-obsidian text-mint flex items-center justify-center font-semibold text-sm shadow-sm">
+            <div className="w-10 h-10 rounded-full bg-ink text-mint flex items-center justify-center font-semibold text-sm shadow-sm">
               {user ? user.name.slice(0, 2).toUpperCase() : <User className="w-4 h-4" />}
             </div>
             <div>
@@ -104,13 +110,6 @@ export default function DiscoverPage() {
               </p>
             </div>
           </div>
-
-          <Link
-            href={user ? '/tickets' : '/login'}
-            className="md:hidden px-3.5 py-2 rounded-full bg-surface border border-line text-xs font-semibold text-ink shadow-xs"
-          >
-            {user ? 'My Passes' : 'Sign In'}
-          </Link>
         </div>
 
         {/* Hero Heading + Segmented Format Tabs */}
