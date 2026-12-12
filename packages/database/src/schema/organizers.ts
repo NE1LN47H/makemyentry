@@ -1,13 +1,18 @@
-
 import {
+  pgEnum,
   pgTable,
-  uuid,
-  varchar,
   text,
   timestamp,
+  uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 
 import { users } from './users.js';
+
+export const organizerApprovalStatusEnum = pgEnum(
+  'organizer_approval_status',
+  ['pending', 'approved', 'rejected', 'suspended'],
+);
 
 export const organizers = pgTable('organizers', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -19,6 +24,10 @@ export const organizers = pgTable('organizers', {
   description: text('description'),
 
   logoUrl: varchar('logo_url', { length: 500 }),
+
+  approvalStatus: organizerApprovalStatusEnum('approval_status')
+    .default('pending')
+    .notNull(),
 
   createdBy: uuid('created_by')
     .notNull()
