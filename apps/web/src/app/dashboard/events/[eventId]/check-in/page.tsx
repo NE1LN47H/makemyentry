@@ -180,8 +180,8 @@ function CheckInContent() {
           <div
             className={`rounded-2xl p-4 flex items-center gap-3 text-sm font-semibold ${
               banner.kind === 'success'
-                ? 'bg-mint/25 text-obsidian border border-mint'
-                : 'bg-red-50 text-red-800 border border-red-200'
+                ? 'bg-mint/25 text-ink border border-mint'
+                : 'bg-red-50 text-red-800 border border-red-200 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200'
             }`}
           >
             {banner.kind === 'success' ? (
@@ -210,7 +210,7 @@ function CheckInContent() {
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold px-6 py-3 text-sm shrink-0"
+            className="rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-6 py-3 text-sm shrink-0"
           >
             {submitting ? 'Verifying...' : 'Check In'}
           </button>
@@ -254,7 +254,7 @@ function CheckInContent() {
                       onClick={() =>
                         void submitCheckIn({ ticketCode: att.ticketCode })
                       }
-                      className="rounded-full bg-mint text-obsidian font-semibold px-4 py-1.5 text-xs"
+                      className="rounded-full bg-mint text-[#0D1510] font-semibold px-4 py-1.5 text-xs"
                     >
                       Check In
                     </button>
