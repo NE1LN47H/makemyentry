@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { AdminModule } from './admin/admin.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
+import { EventsModule } from './events/events.module.js';
 import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrganizersModule } from './organizers/organizers.module.js';
@@ -28,6 +29,7 @@ import { VenuesModule } from './venues/venues.module.js';
     OrganizersModule,
     AdminModule,
     VenuesModule,
+    EventsModule,
   ],
 })
 export class AppModule {}
