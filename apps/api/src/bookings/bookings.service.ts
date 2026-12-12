@@ -69,7 +69,7 @@ export class BookingsService {
       }
     }
 
-    return this.databaseService.db.transaction(async (tx) => {
+    const result = await this.databaseService.db.transaction(async (tx) => {
       const snapshots = await this.inventoryService.reserveItems(
         tx,
         dto.eventId,
@@ -125,6 +125,12 @@ export class BookingsService {
         items: insertedItems,
       };
     });
+
+    if (result.status === 'confirmed') {
+      await this.ticketsService.sendBookingConfirmationEmail(result.id);
+    }
+
+    return result;
   }
 
   async listForUser(userId: string) {
