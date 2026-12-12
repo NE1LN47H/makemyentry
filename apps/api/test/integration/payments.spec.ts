@@ -299,5 +299,57 @@ describe('Payments Orders & Razorpay Webhooks (integration)', () => {
       .where(eq(ticketTypes.id, paidTier!.id));
     expect(updatedTier?.quantityReserved).toBe(0);
     expect(updatedTier?.quantitySold).toBe(2);
-  });
+
+    // Expired pending booking should NOT be confirmed by a late webhook
+    const expBookingRes = await request(app.getHttpServer())
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${attendeeToken}`)
+      .send({
+        eventId: event!.id,
+        items: [{ ticketTypeId: paidTier!.id, quantity: 1 }],
+      })
+      .expect(201);
+    const expBookingId = (expBookingRes.body.booking as { id: string }).id;
+
+    const expOrderRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/orders')
+      .set('Authorization', `Bearer ${attendeeToken}`)
+      .send({ bookingId: expBookingId })
+      .expect(201);
+
+    await testDb.db
+      .update(bookings)
+      .set({ expiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(bookings.id, expBookingId));
+
+    const lateEventId = `evt_late_${suffix}`;
+    createdWebhookEventIds.push(lateEventId);
+    const latePayload = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: `pay_late_${suffix}`,
+            order_id: expOrderRes.body.providerOrderId,
+            amount: 150000,
+            currency: 'INR',
+          },
+        },
+      },
+    });
+    const lateRes = await request(app.getHttpServer())
+      .post('/api/v1/webhooks/razorpay')
+      .set('Content-Type', 'application/json')
+      .set('x-razorpay-event-id', lateEventId)
+      .set('x-razorpay-signature', signPayload(latePayload))
+      .send(latePayload)
+      .expect(200);
+    expect(lateRes.body).toEqual({ received: true, status: 'ignored' });
+
+    const [expiredBooking] = await testDb.db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, expBookingId));
+    expect(expiredBooking?.status).toBe('expired');
+  }, 120_000);
 });

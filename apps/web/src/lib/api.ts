@@ -21,23 +21,31 @@ export interface AuthUser {
 
 export interface PublicEvent {
   id: string;
-  organizerId: string;
+  organizerId?: string;
   organizerName?: string;
+  organizer?: { id: string; name: string; slug: string; logoUrl?: string | null };
   title: string;
   slug: string;
   summary: string | null;
-  description: string | null;
+  description?: string | null;
   coverImageUrl: string | null;
   format: 'in_person' | 'online' | 'hybrid';
-  visibility: 'public' | 'private';
-  status: string;
+  visibility?: 'public' | 'private';
+  status?: string;
   timezone: string;
   startsAt: string;
   endsAt: string;
-  venueId: string | null;
+  venueId?: string | null;
   venueName?: string | null;
   venueCity?: string | null;
   venueAddressLine1?: string | null;
+  venue?: {
+    id: string;
+    name: string;
+    city: string | null;
+    state?: string | null;
+    addressLine1?: string | null;
+  } | null;
   onlineUrl?: string | null;
 }
 

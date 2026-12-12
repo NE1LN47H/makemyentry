@@ -47,6 +47,6 @@ export class BookingsController {
       currentUser.userId,
       bookingId,
     );
-    return { booking };
+    return { booking, items: booking.items };
   }
 }
