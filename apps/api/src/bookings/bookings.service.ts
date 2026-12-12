@@ -157,13 +157,20 @@ export class BookingsService {
   }
 
   async getForUser(userId: string, bookingId: string) {
-    const [booking] = await this.databaseService.db
-      .select()
+    const [row] = await this.databaseService.db
+      .select({
+        booking: bookings,
+        eventTitle: events.title,
+        eventStartsAt: events.startsAt,
+        eventEndsAt: events.endsAt,
+        eventTimezone: events.timezone,
+      })
       .from(bookings)
+      .innerJoin(events, eq(bookings.eventId, events.id))
       .where(and(eq(bookings.id, bookingId), eq(bookings.userId, userId)))
       .limit(1);
 
-    if (!booking) {
+    if (!row) {
       throw new NotFoundException('Booking not found');
     }
 
@@ -178,10 +185,14 @@ export class BookingsService {
       })
       .from(bookingItems)
       .innerJoin(ticketTypes, eq(bookingItems.ticketTypeId, ticketTypes.id))
-      .where(eq(bookingItems.bookingId, booking.id));
+      .where(eq(bookingItems.bookingId, row.booking.id));
 
     return {
-      ...booking,
+      ...row.booking,
+      eventTitle: row.eventTitle,
+      eventStartsAt: row.eventStartsAt,
+      eventEndsAt: row.eventEndsAt,
+      eventTimezone: row.eventTimezone,
       items,
     };
   }

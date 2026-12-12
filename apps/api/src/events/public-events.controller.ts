@@ -28,6 +28,6 @@ export class PublicEventsController {
       eventId,
       headerCode ?? queryCode,
     );
-    return { event };
+    return { event, ticketTypes: event.ticketTypes };
   }
 }

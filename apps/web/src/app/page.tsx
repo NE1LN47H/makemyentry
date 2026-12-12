@@ -269,8 +269,8 @@ export default function DiscoverPage() {
                     <div className="flex items-center gap-2 text-sm text-white/80 truncate">
                       <MapPin className="w-4 h-4 text-mint shrink-0" />
                       <span className="truncate">
-                        {featured.venueName
-                          ? `${featured.venueName}${featured.venueCity ? `, ${featured.venueCity}` : ''}`
+                        {(featured.venue?.name ?? featured.venueName)
+                          ? `${featured.venue?.name ?? featured.venueName}${(featured.venue?.city ?? featured.venueCity) ? `, ${featured.venue?.city ?? featured.venueCity}` : ''}`
                           : featured.format === 'online'
                             ? 'Online Stream'
                             : 'Venue TBA'}
@@ -320,7 +320,7 @@ export default function DiscoverPage() {
                       <div className="pt-3 border-t border-line flex items-center justify-between text-xs">
                         <span className="text-ink-muted truncate flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5 shrink-0" />
-                          {ev.venueCity ?? ev.venueName ?? 'Online'}
+                          {ev.venue?.city ?? ev.venueCity ?? ev.venue?.name ?? ev.venueName ?? 'Online'}
                         </span>
                         <span className="font-semibold text-ink shrink-0 inline-flex items-center gap-1">
                           Select Tier <ArrowUpRight className="w-3.5 h-3.5" />

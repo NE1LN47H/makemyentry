@@ -237,9 +237,9 @@ function EventDetailContent() {
                   <span className="px-3 py-1 rounded-full bg-surface-muted text-xs font-semibold uppercase tracking-wider">
                     {event.format.replace('_', ' ')}
                   </span>
-                  {event.organizerName && (
+                  {(event.organizer?.name ?? event.organizerName) && (
                     <span className="text-xs text-ink-muted font-medium">
-                      by {event.organizerName}
+                      by {event.organizer?.name ?? event.organizerName}
                     </span>
                   )}
                 </div>
@@ -260,8 +260,8 @@ function EventDetailContent() {
                   <div className="flex items-center gap-2.5">
                     <MapPin className="w-4 h-4 text-obsidian shrink-0" />
                     <span>
-                      {event.venueName
-                        ? `${event.venueName}${event.venueCity ? `, ${event.venueCity}` : ''}`
+                      {(event.venue?.name ?? event.venueName)
+                        ? `${event.venue?.name ?? event.venueName}${(event.venue?.city ?? event.venueCity) ? `, ${event.venue?.city ?? event.venueCity}` : ''}`
                         : event.format === 'online'
                           ? 'Online Event'
                           : 'Venue TBA'}
