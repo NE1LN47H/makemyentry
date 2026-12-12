@@ -132,7 +132,7 @@ export default function DiscoverPage() {
                 onClick={() => setFormat(tab.id)}
                 className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                   format === tab.id
-                    ? 'bg-obsidian text-white'
+                    ? 'bg-ink text-canvas'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -159,11 +159,11 @@ export default function DiscoverPage() {
             <button
               type="button"
               onClick={() => setSelectedDay('all')}
-              className={`shrink-0 px-4 py-2.5 rounded-2xl border text-xs font-semibold transition-colors ${
-                selectedDay === 'all'
-                  ? 'bg-obsidian text-white border-obsidian'
-                  : 'bg-surface text-ink-muted border-line hover:text-ink'
-              }`}
+                className={`shrink-0 px-4 py-2.5 rounded-2xl border text-xs font-semibold transition-colors ${
+                  selectedDay === 'all'
+                    ? 'bg-ink text-canvas border-ink'
+                    : 'bg-surface text-ink-muted border-line hover:text-ink'
+                }`}
             >
               All Dates
             </button>
@@ -209,7 +209,7 @@ export default function DiscoverPage() {
             </p>
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 rounded-full bg-mint text-obsidian font-semibold px-5 py-2.5 text-sm"
+              className="inline-flex items-center gap-2 rounded-full bg-mint text-[#0D1510] font-semibold px-5 py-2.5 text-sm"
             >
               Host an Event
             </Link>
@@ -226,7 +226,7 @@ export default function DiscoverPage() {
                 </div>
                 <Link
                   href={`/events/${featured.id}`}
-                  className="block rounded-3xl bg-obsidian text-white p-6 sm:p-7 shadow-lg hover:bg-obsidian-soft transition-colors"
+                  className="block rounded-3xl bg-[#0D1510] text-white dark:bg-surface dark:border dark:border-line p-6 sm:p-7 shadow-lg hover:opacity-95 transition-all"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-mint text-xs font-semibold uppercase tracking-wider">
@@ -276,7 +276,7 @@ export default function DiscoverPage() {
                             : 'Venue TBA'}
                       </span>
                     </div>
-                    <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-mint text-obsidian font-semibold px-4 py-2 text-xs sm:text-sm">
+                    <span className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-mint text-[#0D1510] font-semibold px-4 py-2 text-xs sm:text-sm">
                       Get Passes <ArrowUpRight className="w-4 h-4" />
                     </span>
                   </div>
@@ -322,7 +322,7 @@ export default function DiscoverPage() {
                           <MapPin className="w-3.5 h-3.5 shrink-0" />
                           {ev.venueCity ?? ev.venueName ?? 'Online'}
                         </span>
-                        <span className="font-semibold text-obsidian shrink-0 inline-flex items-center gap-1">
+                        <span className="font-semibold text-ink shrink-0 inline-flex items-center gap-1">
                           Select Tier <ArrowUpRight className="w-3.5 h-3.5" />
                         </span>
                       </div>
