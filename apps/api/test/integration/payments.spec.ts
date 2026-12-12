@@ -5,6 +5,7 @@ import {
   organizerMembers,
   organizers,
   payments,
+  tickets,
   ticketTypes,
   users,
   webhookEvents,
@@ -55,6 +56,9 @@ describe('Payments Orders & Razorpay Webhooks (integration)', () => {
         .where(inArray(webhookEvents.providerEventId, createdWebhookEventIds));
     }
     if (createdEventIds.length > 0) {
+      await testDb.db
+        .delete(tickets)
+        .where(inArray(tickets.eventId, createdEventIds));
       const eventBookings = await testDb.db
         .select({ id: bookings.id })
         .from(bookings)
