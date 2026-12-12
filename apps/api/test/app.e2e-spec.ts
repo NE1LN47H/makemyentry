@@ -44,6 +44,8 @@ describe('API Foundation (e2e)', () => {
   let executeMock: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    process.env.JWT_ACCESS_SECRET ??=
+      'test-only-jwt-access-secret-minimum-32-chars';
     executeMock = vi.fn().mockResolvedValue([{ '?column?': 1 }]);
 
     const moduleFixture: TestingModule = await Test.createTestingModule({

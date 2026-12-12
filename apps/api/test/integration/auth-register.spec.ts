@@ -20,6 +20,8 @@ describe('Auth Registration (integration)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL ??= resolveTestDatabaseUrl();
+    process.env.JWT_ACCESS_SECRET ??=
+      'test-only-jwt-access-secret-minimum-32-chars';
     testDb = createIntegrationTestDb();
 
     const moduleRef = await Test.createTestingModule({
