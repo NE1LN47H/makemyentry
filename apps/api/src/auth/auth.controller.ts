@@ -13,8 +13,11 @@ import type { Request, Response } from 'express';
 import { REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH } from './auth.constants.js';
 import { AuthService } from './auth.service.js';
 import type { AuthUserDto } from './dto/auth-user.dto.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { VerifyEmailDto } from './dto/verify-email.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -128,6 +131,40 @@ export class AuthController {
       path: REFRESH_COOKIE_PATH,
     });
 
+    return { success: true };
+  }
+
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  async verifyEmail(@Body() dto: VerifyEmailDto): Promise<{ success: true }> {
+    await this.authService.verifyEmail(dto.token);
+    return { success: true };
+  }
+
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.OK)
+  async resendVerification(
+    @Body() dto: ForgotPasswordDto,
+  ): Promise<{ success: true }> {
+    await this.authService.resendVerification(dto.email);
+    return { success: true };
+  }
+
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  async forgotPassword(
+    @Body() dto: ForgotPasswordDto,
+  ): Promise<{ success: true }> {
+    await this.authService.forgotPassword(dto.email);
+    return { success: true };
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+  ): Promise<{ success: true }> {
+    await this.authService.resetPassword(dto.token, dto.newPassword);
     return { success: true };
   }
 }
