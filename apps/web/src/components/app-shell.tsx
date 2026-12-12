@@ -1,0 +1,205 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  Briefcase,
+  Compass,
+  LogOut,
+  Ticket,
+  CalendarCheck,
+  User,
+} from 'lucide-react';
+import { Suspense, type ReactNode } from 'react';
+import { useAuth } from './auth-provider';
+
+interface AppShellProps {
+  children: ReactNode;
+  dark?: boolean;
+  hideBottomNav?: boolean;
+}
+
+const NAV_ITEMS = [
+  { href: '/', label: 'Discover', icon: Compass },
+  { href: '/bookings', label: 'Bookings', icon: CalendarCheck },
+  { href: '/tickets', label: 'Tickets', icon: Ticket },
+  { href: '/dashboard', label: 'Organizer', icon: Briefcase },
+];
+
+function DesktopNavLinks({ dark }: { dark: boolean }) {
+  const pathname = usePathname();
+  return (
+    <nav className="flex items-center gap-1.5">
+      {NAV_ITEMS.map((item) => {
+        const active =
+          item.href === '/'
+            ? pathname === '/'
+            : pathname.startsWith(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
+              active
+                ? dark
+                  ? 'bg-mint text-obsidian'
+                  : 'bg-obsidian text-white'
+                : dark
+                  ? 'text-white/70 hover:text-white hover:bg-white/10'
+                  : 'text-ink-muted hover:text-ink hover:bg-surface-muted'
+            }`}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function MobileBottomNav({ dark }: { dark: boolean }) {
+  const pathname = usePathname();
+  return (
+    <nav
+      aria-label="Mobile Navigation"
+      className={`md:hidden fixed bottom-0 inset-x-0 z-30 border-t backdrop-blur-lg ${
+        dark
+          ? 'bg-obsidian/95 border-white/10 text-white'
+          : 'bg-surface/95 border-line text-ink'
+      }`}
+    >
+      <div className="max-w-md mx-auto grid grid-cols-4 h-16 px-2">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active =
+            item.href === '/'
+              ? pathname === '/'
+              : pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
+                active
+                  ? dark
+                    ? 'text-mint'
+                    : 'text-obsidian'
+                  : dark
+                    ? 'text-white/55'
+                    : 'text-ink-muted'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
+export function AppShell({
+  children,
+  dark = false,
+  hideBottomNav = false,
+}: AppShellProps) {
+  const { user, logout } = useAuth();
+
+  return (
+    <div
+      className={
+        dark
+          ? 'min-h-screen bg-obsidian text-white flex flex-col'
+          : 'min-h-screen text-ink flex flex-col'
+      }
+    >
+      {/* Desktop Top Navigation */}
+      <header
+        className={`hidden md:block sticky top-0 z-30 border-b backdrop-blur-md ${
+          dark
+            ? 'bg-obsidian/90 border-white/10 text-white'
+            : 'bg-canvas/85 border-line text-ink'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-obsidian text-mint flex items-center justify-center font-bold text-sm border border-white/10">
+              M
+            </span>
+            <span className="font-semibold tracking-tight text-lg">
+              MakeMyEntry
+            </span>
+          </Link>
+
+          <Suspense fallback={<div className="h-9 w-72" />}>
+            <DesktopNavLinks dark={dark} />
+          </Suspense>
+
+          <div className="flex items-center gap-3">
+            {user ? (
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm ${
+                    dark
+                      ? 'bg-white/10 text-white'
+                      : 'bg-surface border border-line text-ink'
+                  }`}
+                >
+                  <User className="w-4 h-4 text-mint" />
+                  <span className="font-medium max-w-[140px] truncate">
+                    {user.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  title="Sign out"
+                  className={`p-2 rounded-full transition-colors ${
+                    dark
+                      ? 'bg-white/10 hover:bg-white/20 text-white'
+                      : 'bg-surface border border-line hover:bg-surface-muted text-ink-muted'
+                  }`}
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/login"
+                  className={`px-4 py-2 rounded-full text-sm font-medium ${
+                    dark
+                      ? 'text-white/80 hover:text-white'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Sign in
+                </Link>
+                <Link
+                  href="/register"
+                  className="px-4 py-2 rounded-full text-sm font-semibold bg-mint text-obsidian hover:bg-mint-hover transition-colors"
+                >
+                  Get Started
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main
+        className={`flex-1 ${hideBottomNav ? '' : 'pb-24 md:pb-12'}`}
+      >
+        {children}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      {!hideBottomNav && (
+        <Suspense fallback={null}>
+          <MobileBottomNav dark={dark} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
