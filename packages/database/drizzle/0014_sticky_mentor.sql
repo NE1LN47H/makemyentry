@@ -1,0 +1,2 @@
+CREATE TYPE "public"."organizer_approval_status" AS ENUM('pending', 'approved', 'rejected', 'suspended');--> statement-breakpoint
+ALTER TABLE "organizers" ADD COLUMN "approval_status" "organizer_approval_status" DEFAULT 'pending' NOT NULL;
