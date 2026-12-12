@@ -314,8 +314,8 @@ function EventDetailContent() {
                         onClick={() => setSelectedTierId(tier.id)}
                         className={`rounded-3xl p-5 border transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-obsidian text-white border-obsidian shadow-md'
-                            : 'bg-surface text-ink border-line hover:border-obsidian/40'
+                            ? 'bg-[#0D1510] text-white border-[#0D1510] dark:bg-surface-muted dark:border-mint shadow-md'
+                            : 'bg-surface text-ink border-line hover:border-ink/40'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-4">
@@ -373,8 +373,8 @@ function EventDetailContent() {
                                 onClick={() => adjustQty(tier, 1)}
                                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 ${
                                   isSelected
-                                    ? 'bg-mint text-obsidian hover:bg-mint-hover'
-                                    : 'bg-obsidian text-white hover:bg-obsidian-soft'
+                                    ? 'bg-mint text-[#0D1510] hover:bg-mint-hover'
+                                    : 'bg-ink text-canvas hover:opacity-90'
                                 }`}
                               >
                                 <Plus className="w-3.5 h-3.5" />
@@ -408,7 +408,7 @@ function EventDetailContent() {
               type="button"
               disabled={bookingLoading}
               onClick={() => void handleReserve()}
-              className="rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold px-7 py-3.5 text-sm transition-colors disabled:opacity-60"
+              className="rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-7 py-3.5 text-sm transition-colors disabled:opacity-60"
             >
               {bookingLoading ? 'Reserving...' : 'Buy Ticket'}
             </button>

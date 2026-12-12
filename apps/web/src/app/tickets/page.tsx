@@ -130,11 +130,11 @@ export default function TicketWalletPage() {
                 </div>
 
                 {/* Perforated White Ticket Card (Screen 2) */}
-                <div className="relative bg-surface text-ink rounded-3xl shadow-2xl overflow-hidden">
+                <div className="relative bg-white text-[#0D1510] rounded-3xl shadow-2xl overflow-hidden">
                   <div className="p-6 pb-5">
                     <div className="flex items-start justify-between gap-2 mb-4">
                       <div>
-                        <p className="text-[11px] text-ink-muted font-medium">
+                        <p className="text-[11px] text-[#5B6B60] font-medium">
                           Attendee
                         </p>
                         <p className="text-base font-bold">{user?.name}</p>
@@ -142,36 +142,36 @@ export default function TicketWalletPage() {
                       <span
                         className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${
                           t.status === 'valid'
-                            ? 'bg-mint/30 text-obsidian'
-                            : 'bg-surface-muted text-ink-muted'
+                            ? 'bg-mint/30 text-[#0D1510]'
+                            : 'bg-[#E4EBE5] text-[#5B6B60]'
                         }`}
                       >
                         {t.status}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-3 items-center gap-2 py-3 border-y border-line mb-4">
+                    <div className="grid grid-cols-3 items-center gap-2 py-3 border-y border-[#D9E2DA] mb-4">
                       <div>
                         <div className="text-sm font-bold tabular-nums">
                           {formatEventTime(t.eventStartsAt, t.eventTimezone)}
                         </div>
-                        <div className="text-[11px] text-ink-muted">Start</div>
+                        <div className="text-[11px] text-[#5B6B60]">Start</div>
                       </div>
                       <div className="flex items-center justify-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-obsidian" />
-                        <span className="flex-1 border-t border-dashed border-ink-muted/40" />
-                        <span className="h-1.5 w-1.5 rounded-full border border-obsidian" />
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#0D1510]" />
+                        <span className="flex-1 border-t border-dashed border-[#5B6B60]/40" />
+                        <span className="h-1.5 w-1.5 rounded-full border border-[#0D1510]" />
                       </div>
                       <div className="text-right">
                         <div className="text-sm font-bold tabular-nums">
                           {formatEventTime(t.eventEndsAt, t.eventTimezone)}
                         </div>
-                        <div className="text-[11px] text-ink-muted">End</div>
+                        <div className="text-[11px] text-[#5B6B60]">End</div>
                       </div>
                     </div>
 
                     <div className="mb-4">
-                      <p className="text-[11px] text-ink-muted">
+                      <p className="text-[11px] text-[#5B6B60]">
                         Booking Reference
                       </p>
                       <p className="text-base font-bold font-mono tracking-tight">
@@ -181,17 +181,17 @@ export default function TicketWalletPage() {
 
                     <div className="grid grid-cols-3 gap-2 text-xs">
                       <div>
-                        <p className="text-ink-muted text-[11px]">Tier</p>
+                        <p className="text-[#5B6B60] text-[11px]">Tier</p>
                         <p className="font-bold truncate">{t.ticketTypeName}</p>
                       </div>
                       <div>
-                        <p className="text-ink-muted text-[11px]">Pass Code</p>
+                        <p className="text-[#5B6B60] text-[11px]">Pass Code</p>
                         <p className="font-bold font-mono text-[11px]">
                           {t.ticketCode}
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="text-ink-muted text-[11px]">Venue</p>
+                        <p className="text-[#5B6B60] text-[11px]">Venue</p>
                         <p className="font-bold truncate inline-flex items-center gap-0.5 justify-end">
                           <MapPin className="w-3 h-3 shrink-0" />
                           {t.venueCity ?? t.venueName ?? 'Online'}
@@ -202,14 +202,14 @@ export default function TicketWalletPage() {
 
                   {/* Semicircular Perforation Cutouts + Dashed Line */}
                   <div className="relative flex items-center">
-                    <div className="w-6 h-6 rounded-full bg-obsidian -ml-3 shrink-0" />
-                    <div className="flex-1 border-t-2 border-dashed border-line mx-1" />
-                    <div className="w-6 h-6 rounded-full bg-obsidian -mr-3 shrink-0" />
+                    <div className="w-6 h-6 rounded-full bg-[#0D1510] -ml-3 shrink-0" />
+                    <div className="flex-1 border-t-2 border-dashed border-[#D9E2DA] mx-1" />
+                    <div className="w-6 h-6 rounded-full bg-[#0D1510] -mr-3 shrink-0" />
                   </div>
 
                   <div className="p-6 pt-5 text-center">
                     <TicketQrSvg value={t.qrToken} />
-                    <p className="mt-3 text-[11px] font-mono text-ink-muted">
+                    <p className="mt-3 text-[11px] font-mono text-[#5B6B60]">
                       {t.ticketCode}
                     </p>
                   </div>
@@ -219,7 +219,7 @@ export default function TicketWalletPage() {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="inline-flex items-center gap-2 rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold px-6 py-3 text-sm transition-colors"
+                    className="inline-flex items-center gap-2 rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-6 py-3 text-sm transition-colors"
                   >
                     <Download className="w-4 h-4" />
                     Print / Save Pass
