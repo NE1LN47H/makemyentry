@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
+import { DateTimePicker } from '../../components/date-time-picker';
 import {
   ApiError,
   apiFetch,
@@ -68,6 +69,11 @@ export default function OrganizerDashboardPage() {
   const [eventFormat, setEventFormat] = useState<
     'in_person' | 'online' | 'hybrid'
   >('in_person');
+  const [eventVenueId, setEventVenueId] = useState('');
+  const [eventVisibility, setEventVisibility] = useState<'public' | 'private'>(
+    'public',
+  );
+  const [eventAccessCode, setEventAccessCode] = useState('');
   const [eventStartsAt, setEventStartsAt] = useState('');
   const [eventEndsAt, setEventEndsAt] = useState('');
 
@@ -200,6 +206,14 @@ export default function OrganizerDashboardPage() {
     if (!selectedOrgId) return;
     setError(null);
     setFeedback(null);
+    if (!eventStartsAt || !eventEndsAt) {
+      setError('Please select both start and end date/time.');
+      return;
+    }
+    if (new Date(eventEndsAt) <= new Date(eventStartsAt)) {
+      setError('End date/time must be after start date/time.');
+      return;
+    }
     try {
       await apiFetch(`/organizers/${selectedOrgId}/events`, {
         method: 'POST',
@@ -207,16 +221,37 @@ export default function OrganizerDashboardPage() {
           title: eventTitle,
           slug: eventSlug,
           format: eventFormat,
+          visibility: eventVisibility,
+          ...(eventVenueId ? { venueId: eventVenueId } : {}),
+          ...(eventVisibility === 'private' && eventAccessCode.trim()
+            ? { accessCode: eventAccessCode.trim() }
+            : {}),
           startsAt: new Date(eventStartsAt).toISOString(),
           endsAt: new Date(eventEndsAt).toISOString(),
         }),
       });
       setEventTitle('');
       setEventSlug('');
+      setEventAccessCode('');
       setFeedback('Event draft created.');
       await loadOrgWorkspace(selectedOrgId);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to create event');
+    }
+  }
+
+  async function handleCancelEvent(eventId: string) {
+    setError(null);
+    setFeedback(null);
+    try {
+      await apiFetch(
+        `/organizers/${selectedOrgId}/events/${eventId}/cancel`,
+        { method: 'POST' },
+      );
+      setFeedback('Event cancelled.');
+      await loadOrgWorkspace(selectedOrgId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to cancel event');
     }
   }
 
@@ -362,13 +397,13 @@ export default function OrganizerDashboardPage() {
         ) : (
           <div className="space-y-6">
             {error && (
-              <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+              <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200">
                 {error}
               </div>
             )}
             {feedback && (
               <div className="rounded-2xl bg-surface-muted border border-line px-4 py-3 text-sm font-medium flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-obsidian shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-mint shrink-0" />
                 {feedback}
               </div>
             )}
@@ -431,7 +466,7 @@ export default function OrganizerDashboardPage() {
             ) : (
               <>
                 {/* Organization Switcher & Status */}
-                <div className="bg-obsidian text-white rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="bg-[#0D1510] text-white dark:bg-surface dark:border dark:border-line rounded-3xl p-5 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <select
                       value={selectedOrgId}
@@ -439,7 +474,11 @@ export default function OrganizerDashboardPage() {
                       className="rounded-full bg-white/10 border border-white/15 px-4 py-2 text-sm font-semibold text-white focus:outline-none"
                     >
                       {orgs.map((o) => (
-                        <option key={o.id} value={o.id} className="text-ink">
+                        <option
+                          key={o.id}
+                          value={o.id}
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
                           {o.name}
                         </option>
                       ))}
@@ -508,39 +547,103 @@ export default function OrganizerDashboardPage() {
                             e.target.value as 'in_person' | 'online' | 'hybrid',
                           )
                         }
-                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm"
+                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm text-ink"
                       >
-                        <option value="in_person">In Person</option>
-                        <option value="online">Online</option>
-                        <option value="hybrid">Hybrid</option>
+                        <option
+                          value="in_person"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          In Person
+                        </option>
+                        <option
+                          value="online"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Online
+                        </option>
+                        <option
+                          value="hybrid"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Hybrid
+                        </option>
                       </select>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-ink-muted mb-1">
-                          Starts At
-                        </label>
+                      {eventFormat !== 'online' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-ink-muted mb-1">
+                            Venue (required to publish)
+                          </label>
+                          <select
+                            value={eventVenueId}
+                            onChange={(e) => setEventVenueId(e.target.value)}
+                            className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm text-ink"
+                          >
+                            <option
+                              value=""
+                              className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                            >
+                              Select a venue...
+                            </option>
+                            {venues.map((v) => (
+                              <option
+                                key={v.id}
+                                value={v.id}
+                                className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                              >
+                                {v.name} ({v.city})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      <select
+                        value={eventVisibility}
+                        onChange={(e) =>
+                          setEventVisibility(
+                            e.target.value as 'public' | 'private',
+                          )
+                        }
+                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm text-ink"
+                      >
+                        <option
+                          value="public"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Public Discovery
+                        </option>
+                        <option
+                          value="private"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Private (Access Code)
+                        </option>
+                      </select>
+                      {eventVisibility === 'private' && (
                         <input
-                          type="datetime-local"
                           required
-                          value={eventStartsAt}
-                          onChange={(e) => setEventStartsAt(e.target.value)}
-                          className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2 text-sm"
+                          minLength={4}
+                          value={eventAccessCode}
+                          onChange={(e) => setEventAccessCode(e.target.value)}
+                          placeholder="Access code (min 4 chars)"
+                          className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm"
                         />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-ink-muted mb-1">
-                          Ends At
-                        </label>
-                        <input
-                          type="datetime-local"
-                          required
-                          value={eventEndsAt}
-                          onChange={(e) => setEventEndsAt(e.target.value)}
-                          className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2 text-sm"
-                        />
-                      </div>
+                      )}
+                      <DateTimePicker
+                        label="Starts At"
+                        value={eventStartsAt}
+                        onChange={setEventStartsAt}
+                      />
+                      <DateTimePicker
+                        label="Ends At"
+                        value={eventEndsAt}
+                        onChange={setEventEndsAt}
+                        minDate={
+                          eventStartsAt ? new Date(eventStartsAt) : undefined
+                        }
+                      />
                       <button
                         type="submit"
-                        className="w-full rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold py-2.5 text-sm"
+                        className="w-full rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold py-2.5 text-sm"
                       >
                         Create Draft
                       </button>
@@ -575,9 +678,18 @@ export default function OrganizerDashboardPage() {
                                   <button
                                     type="button"
                                     onClick={() => void handlePublishEvent(ev.id)}
-                                    className="rounded-full bg-mint text-obsidian font-semibold px-3.5 py-1.5 text-xs"
+                                    className="rounded-full bg-mint text-[#0D1510] font-semibold px-3.5 py-1.5 text-xs"
                                   >
                                     Publish
+                                  </button>
+                                )}
+                                {ev.status === 'published' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCancelEvent(ev.id)}
+                                    className="rounded-full bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-200 font-semibold px-3.5 py-1.5 text-xs"
+                                  >
+                                    Cancel
                                   </button>
                                 )}
                                 <button

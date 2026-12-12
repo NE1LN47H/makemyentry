@@ -120,11 +120,19 @@ function EventDetailContent() {
       0,
       tier.quantity - tier.quantityReserved - tier.quantitySold,
     );
+    const minOrder = Math.max(1, tier.minPerOrder || 1);
     const maxAllowed = Math.min(tier.maxPerOrder || 10, remaining);
     setSelectedTierId(tier.id);
     setQuantities((prev) => {
       const current = prev[tier.id] ?? 0;
-      const next = Math.max(0, Math.min(maxAllowed, current + delta));
+      let next = current + delta;
+      if (delta > 0 && current === 0) {
+        next = Math.min(maxAllowed, minOrder);
+      } else if (delta < 0 && next < minOrder) {
+        next = 0;
+      } else {
+        next = Math.max(0, Math.min(maxAllowed, next));
+      }
       return { ...prev, [tier.id]: next };
     });
   }
@@ -200,7 +208,7 @@ function EventDetailContent() {
               Enter the organizer access code to view event details and ticket tiers.
             </p>
             {error && (
-              <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 px-4 py-2.5 text-sm text-red-700">
+              <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 px-4 py-2.5 text-sm text-red-700 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200">
                 {error}
               </div>
             )}
@@ -289,7 +297,7 @@ function EventDetailContent() {
               </div>
 
               {error && (
-                <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+                <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200">
                   {error}
                 </div>
               )}

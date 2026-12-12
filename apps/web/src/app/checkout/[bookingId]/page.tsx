@@ -38,7 +38,7 @@ function CheckoutContent() {
   const [detail, setDetail] = useState<BookingDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState<number>(0);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [paying, setPaying] = useState(false);
   const [polling, setPolling] = useState(false);
   const [stubOrderId, setStubOrderId] = useState<string | null>(null);
@@ -77,11 +77,11 @@ function CheckoutContent() {
   }, [bookingId]);
 
   useEffect(() => {
-    if (!detail || detail.booking.status !== 'pending' || secondsLeft <= 0) {
+    if (!detail || detail.booking.status !== 'pending' || !secondsLeft) {
       return;
     }
     const id = window.setInterval(() => {
-      setSecondsLeft((s) => Math.max(0, s - 1));
+      setSecondsLeft((s) => (s === null ? null : Math.max(0, s - 1)));
     }, 1000);
     return () => window.clearInterval(id);
   }, [detail, secondsLeft]);
@@ -166,8 +166,9 @@ function CheckoutContent() {
     }
   }
 
-  const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
-  const ss = String(secondsLeft % 60).padStart(2, '0');
+  const safeSeconds = secondsLeft ?? 0;
+  const mm = String(Math.floor(safeSeconds / 60)).padStart(2, '0');
+  const ss = String(safeSeconds % 60).padStart(2, '0');
 
   return (
     <AppShell>
@@ -216,7 +217,7 @@ function CheckoutContent() {
             </div>
 
             {error && (
-              <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
+              <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200">
                 {error}
               </div>
             )}
@@ -246,18 +247,19 @@ function CheckoutContent() {
             {detail.booking.status === 'confirmed' ? (
               <div className="rounded-2xl bg-surface-muted p-4 flex items-center justify-between">
                 <div className="flex items-center gap-2.5 text-sm font-semibold">
-                  <CheckCircle2 className="w-5 h-5 text-obsidian" />
+                  <CheckCircle2 className="w-5 h-5 text-mint" />
                   Booking Confirmed!
                 </div>
                 <Link
                   href="/tickets"
-                  className="rounded-full bg-mint text-obsidian font-semibold px-4 py-2 text-xs"
+                  className="rounded-full bg-mint text-[#0D1510] font-semibold px-4 py-2 text-xs"
                 >
                   Open Wallet
                 </Link>
               </div>
-            ) : detail.booking.status !== 'pending' || secondsLeft === 0 ? (
-              <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800">
+            ) : detail.booking.status !== 'pending' ||
+              (Boolean(detail.booking.expiresAt) && secondsLeft === 0) ? (
+              <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800 dark:bg-red-950/60 dark:border-red-900 dark:text-red-200">
                 This reservation has {detail.booking.status === 'pending' ? 'expired' : detail.booking.status}. Please select tickets again.
               </div>
             ) : (
@@ -274,7 +276,7 @@ function CheckoutContent() {
                   type="button"
                   disabled={paying}
                   onClick={() => void handlePayNow()}
-                  className="w-full rounded-full bg-mint hover:bg-mint-hover text-obsidian font-semibold py-3.5 px-5 text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  className="w-full rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold py-3.5 px-5 text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                 >
                   <CreditCard className="w-4 h-4" />
                   <span>
