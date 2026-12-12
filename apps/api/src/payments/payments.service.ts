@@ -253,14 +253,48 @@ export class PaymentsService {
         const lockedBookingRows = await tx.execute<{
           id: string;
           status: string;
+          expires_at: Date | string | null;
         }>(
-          sql`SELECT id, status FROM bookings WHERE id = ${payment.bookingId} FOR UPDATE`,
+          sql`SELECT id, status, expires_at FROM bookings WHERE id = ${payment.bookingId} FOR UPDATE`,
         );
         const lockedBooking = lockedBookingRows[0];
 
         if (!lockedBooking) {
           await markWebhook('failed', 'Associated booking missing');
           return { received: true, status: 'failed' };
+        }
+
+        if (
+          lockedBooking.status === 'pending' &&
+          lockedBooking.expires_at &&
+          new Date(lockedBooking.expires_at) <= new Date()
+        ) {
+          const expiredItems = await tx
+            .select({
+              ticketTypeId: bookingItems.ticketTypeId,
+              quantity: bookingItems.quantity,
+            })
+            .from(bookingItems)
+            .where(eq(bookingItems.bookingId, lockedBooking.id));
+
+          await tx
+            .update(bookings)
+            .set({ status: 'expired' })
+            .where(eq(bookings.id, lockedBooking.id));
+
+          await this.inventoryService.releaseReserved(tx, expiredItems);
+
+          await tx
+            .update(payments)
+            .set({
+              status: 'failed',
+              providerPaymentId: providerPaymentId ?? payment.providerPaymentId,
+              failureReason: 'Booking reservation has expired',
+            })
+            .where(eq(payments.id, payment.id));
+
+          await markWebhook('ignored', 'Booking reservation has expired');
+          return { received: true, status: 'ignored' };
         }
 
         if (lockedBooking.status === 'confirmed') {
