@@ -72,6 +72,8 @@ export const events = pgTable(
       .default('public')
       .notNull(),
 
+    accessCodeHash: text('access_code_hash'),
+
     startsAt: timestamp('starts_at', {
       withTimezone: true,
     }).notNull(),

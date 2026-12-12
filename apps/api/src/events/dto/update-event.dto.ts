@@ -55,6 +55,15 @@ export class UpdateEventDto {
   visibility?: EventVisibility;
 
   @IsOptional()
+  @IsString()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @MinLength(4)
+  @MaxLength(64)
+  accessCode?: string;
+
+  @IsOptional()
   @IsISO8601({ strict: true })
   startsAt?: string;
 
