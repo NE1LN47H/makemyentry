@@ -9,6 +9,7 @@ import { EventsModule } from './events/events.module.js';
 import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrganizersModule } from './organizers/organizers.module.js';
+import { TicketTypesModule } from './ticket-types/ticket-types.module.js';
 import { UsersModule } from './users/users.module.js';
 import { VenuesModule } from './venues/venues.module.js';
 
@@ -30,6 +31,7 @@ import { VenuesModule } from './venues/venues.module.js';
     AdminModule,
     VenuesModule,
     EventsModule,
+    TicketTypesModule,
   ],
 })
 export class AppModule {}
