@@ -10,6 +10,7 @@ import { EventsModule } from './events/events.module.js';
 import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrganizersModule } from './organizers/organizers.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 import { TicketTypesModule } from './ticket-types/ticket-types.module.js';
 import { UsersModule } from './users/users.module.js';
 import { VenuesModule } from './venues/venues.module.js';
@@ -34,6 +35,7 @@ import { VenuesModule } from './venues/venues.module.js';
     EventsModule,
     TicketTypesModule,
     BookingsModule,
+    PaymentsModule,
   ],
 })
 export class AppModule {}

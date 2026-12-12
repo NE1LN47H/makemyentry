@@ -127,6 +127,13 @@
       "when": 1797062291052,
       "tag": "0017_abandoned_molten_man",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797063352791,
+      "tag": "0018_nifty_otto_octavius",
+      "breakpoints": true
     }
   ]
 }
