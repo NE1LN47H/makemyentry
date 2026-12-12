@@ -8,6 +8,7 @@ import {
 } from './auth.constants.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { PasswordHasherService } from './password-hasher.service.js';
 
 @Module({
@@ -37,7 +38,7 @@ import { PasswordHasherService } from './password-hasher.service.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, PasswordHasherService],
-  exports: [AuthService, PasswordHasherService, JwtModule],
+  providers: [AuthService, PasswordHasherService, JwtAuthGuard],
+  exports: [AuthService, PasswordHasherService, JwtAuthGuard, JwtModule],
 })
 export class AuthModule {}
