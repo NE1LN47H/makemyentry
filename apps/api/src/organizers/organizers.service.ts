@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   organizerMembers,
   organizers,
@@ -7,6 +11,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import type { CreateOrganizerDto } from './dto/create-organizer.dto.js';
+import type { UpdateOrganizerDto } from './dto/update-organizer.dto.js';
 
 export interface OrganizerSummaryDto {
   id: string;
@@ -94,5 +99,78 @@ export class OrganizersService {
       ...row,
       role: row.role as OrganizerRole,
     }));
+  }
+
+  async getById(
+    organizerId: string,
+    role: OrganizerRole,
+  ): Promise<OrganizerSummaryDto> {
+    const [org] = await this.databaseService.db
+      .select()
+      .from(organizers)
+      .where(eq(organizers.id, organizerId))
+      .limit(1);
+
+    if (!org) {
+      throw new NotFoundException('Organizer not found');
+    }
+
+    return {
+      id: org.id,
+      name: org.name,
+      slug: org.slug,
+      description: org.description,
+      logoUrl: org.logoUrl,
+      approvalStatus: org.approvalStatus,
+      role,
+      createdAt: org.createdAt,
+    };
+  }
+
+  async updateById(
+    organizerId: string,
+    role: OrganizerRole,
+    dto: UpdateOrganizerDto,
+  ): Promise<OrganizerSummaryDto> {
+    const updates: {
+      name?: string;
+      description?: string;
+      logoUrl?: string;
+    } = {};
+
+    if (dto.name !== undefined) {
+      updates.name = dto.name.trim();
+    }
+    if (dto.description !== undefined) {
+      updates.description = dto.description;
+    }
+    if (dto.logoUrl !== undefined) {
+      updates.logoUrl = dto.logoUrl;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return this.getById(organizerId, role);
+    }
+
+    const [updated] = await this.databaseService.db
+      .update(organizers)
+      .set(updates)
+      .where(eq(organizers.id, organizerId))
+      .returning();
+
+    if (!updated) {
+      throw new NotFoundException('Organizer not found');
+    }
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      slug: updated.slug,
+      description: updated.description,
+      logoUrl: updated.logoUrl,
+      approvalStatus: updated.approvalStatus,
+      role,
+      createdAt: updated.createdAt,
+    };
   }
 }
