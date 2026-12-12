@@ -293,7 +293,7 @@ export default function OrganizerDashboardPage() {
           name: venueName,
           city: venueCity,
           addressLine1: venueAddress,
-          country: 'IN',
+          countryCode: 'IN',
         }),
       });
       setVenueName('');
