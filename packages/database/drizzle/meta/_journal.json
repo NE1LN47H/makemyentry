@@ -120,6 +120,13 @@
       "when": 1797061651613,
       "tag": "0016_sharp_marvel_boy",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797062291052,
+      "tag": "0017_abandoned_molten_man",
+      "breakpoints": true
     }
   ]
 }

@@ -70,4 +70,32 @@ export class OrganizerEventsController {
     );
     return { event };
   }
+
+  @Post(':eventId/publish')
+  @RequireOrganizerRoles('owner', 'admin', 'event_manager')
+  @HttpCode(HttpStatus.OK)
+  async publish(
+    @Param('organizerId') organizerId: string,
+    @Param('eventId') eventId: string,
+  ) {
+    const event = await this.eventsService.publishForOrganizer(
+      organizerId,
+      eventId,
+    );
+    return { event };
+  }
+
+  @Post(':eventId/cancel')
+  @RequireOrganizerRoles('owner', 'admin', 'event_manager')
+  @HttpCode(HttpStatus.OK)
+  async cancel(
+    @Param('organizerId') organizerId: string,
+    @Param('eventId') eventId: string,
+  ) {
+    const event = await this.eventsService.cancelForOrganizer(
+      organizerId,
+      eventId,
+    );
+    return { event };
+  }
 }

@@ -65,6 +65,15 @@ export class CreateEventDto {
   @IsIn(EVENT_VISIBILITIES)
   visibility?: EventVisibility;
 
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @MinLength(4)
+  @MaxLength(64)
+  accessCode?: string;
+
   @IsISO8601({ strict: true })
   startsAt: string;
 

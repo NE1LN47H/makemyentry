@@ -1,11 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { events, venues } from '@makemyentry/database';
+import { events, organizers, venues } from '@makemyentry/database';
 import { and, desc, eq } from 'drizzle-orm';
+import { hashOpaqueToken } from '../auth/auth.constants.js';
 import { DatabaseService } from '../database/database.service.js';
 import type { CreateEventDto } from './dto/create-event.dto.js';
 import type { UpdateEventDto } from './dto/update-event.dto.js';
@@ -16,6 +18,16 @@ function isUniqueViolation(error: unknown): boolean {
   }
   const err = error as { code?: unknown; cause?: { code?: unknown } };
   return err.code === '23505' || err.cause?.code === '23505';
+}
+
+function sanitizeEvent<T extends { accessCodeHash?: string | null }>(
+  row: T,
+): Omit<T, 'accessCodeHash'> & { hasAccessCode: boolean } {
+  const { accessCodeHash, ...rest } = row;
+  return {
+    ...rest,
+    hasAccessCode: Boolean(accessCodeHash),
+  };
 }
 
 @Injectable()
@@ -63,6 +75,10 @@ export class EventsService {
       await this.assertVenueBelongsToOrganizer(organizerId, dto.venueId);
     }
 
+    const accessCodeHash = dto.accessCode
+      ? hashOpaqueToken(dto.accessCode.trim())
+      : null;
+
     try {
       const [created] = await this.databaseService.db
         .insert(events)
@@ -78,13 +94,14 @@ export class EventsService {
           coverImageUrl: dto.coverImageUrl ?? null,
           status: 'draft',
           visibility: dto.visibility ?? 'public',
+          accessCodeHash,
           startsAt,
           endsAt,
           timezone: dto.timezone ?? 'Asia/Kolkata',
         })
         .returning();
 
-      return created;
+      return sanitizeEvent(created);
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new ConflictException(
@@ -96,14 +113,16 @@ export class EventsService {
   }
 
   async listForOrganizer(organizerId: string) {
-    return this.databaseService.db
+    const rows = await this.databaseService.db
       .select()
       .from(events)
       .where(eq(events.organizerId, organizerId))
       .orderBy(desc(events.startsAt));
+
+    return rows.map(sanitizeEvent);
   }
 
-  async getForOrganizer(organizerId: string, eventId: string) {
+  private async getRawForOrganizer(organizerId: string, eventId: string) {
     const [event] = await this.databaseService.db
       .select()
       .from(events)
@@ -119,12 +138,17 @@ export class EventsService {
     return event;
   }
 
+  async getForOrganizer(organizerId: string, eventId: string) {
+    const event = await this.getRawForOrganizer(organizerId, eventId);
+    return sanitizeEvent(event);
+  }
+
   async updateForOrganizer(
     organizerId: string,
     eventId: string,
     dto: UpdateEventDto,
   ) {
-    const existing = await this.getForOrganizer(organizerId, eventId);
+    const existing = await this.getRawForOrganizer(organizerId, eventId);
 
     const nextStartsAt = dto.startsAt
       ? new Date(dto.startsAt)
@@ -146,12 +170,15 @@ export class EventsService {
     if (dto.format !== undefined) updates.format = dto.format;
     if (dto.venueId !== undefined) updates.venueId = dto.venueId;
     if (dto.visibility !== undefined) updates.visibility = dto.visibility;
+    if (dto.accessCode !== undefined) {
+      updates.accessCodeHash = hashOpaqueToken(dto.accessCode.trim());
+    }
     if (dto.startsAt !== undefined) updates.startsAt = nextStartsAt;
     if (dto.endsAt !== undefined) updates.endsAt = nextEndsAt;
     if (dto.timezone !== undefined) updates.timezone = dto.timezone;
 
     if (Object.keys(updates).length === 0) {
-      return existing;
+      return sanitizeEvent(existing);
     }
 
     const [updated] = await this.databaseService.db
@@ -162,6 +189,78 @@ export class EventsService {
       )
       .returning();
 
-    return updated;
+    return sanitizeEvent(updated);
+  }
+
+  async publishForOrganizer(organizerId: string, eventId: string) {
+    const [org] = await this.databaseService.db
+      .select({ approvalStatus: organizers.approvalStatus })
+      .from(organizers)
+      .where(eq(organizers.id, organizerId))
+      .limit(1);
+
+    if (!org || org.approvalStatus !== 'approved') {
+      throw new ForbiddenException(
+        'Organizer must be approved before publishing events',
+      );
+    }
+
+    const existing = await this.getRawForOrganizer(organizerId, eventId);
+    if (existing.status !== 'draft') {
+      throw new ConflictException('Only draft events can be published');
+    }
+
+    if (existing.format !== 'online' && !existing.venueId) {
+      throw new BadRequestException(
+        'In-person and hybrid events require a venue before publishing',
+      );
+    }
+
+    if (existing.visibility === 'private' && !existing.accessCodeHash) {
+      throw new BadRequestException(
+        'Private events require an access code before publishing',
+      );
+    }
+
+    const [published] = await this.databaseService.db
+      .update(events)
+      .set({
+        status: 'published',
+        publishedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(events.id, eventId),
+          eq(events.organizerId, organizerId),
+          eq(events.status, 'draft'),
+        ),
+      )
+      .returning();
+
+    if (!published) {
+      throw new ConflictException('Event state changed; could not publish');
+    }
+
+    return sanitizeEvent(published);
+  }
+
+  async cancelForOrganizer(organizerId: string, eventId: string) {
+    const existing = await this.getRawForOrganizer(organizerId, eventId);
+
+    if (existing.status === 'cancelled' || existing.status === 'completed') {
+      throw new ConflictException(
+        `Cannot cancel an event with status '${existing.status}'`,
+      );
+    }
+
+    const [cancelled] = await this.databaseService.db
+      .update(events)
+      .set({ status: 'cancelled' })
+      .where(
+        and(eq(events.id, eventId), eq(events.organizerId, organizerId)),
+      )
+      .returning();
+
+    return sanitizeEvent(cancelled);
   }
 }
