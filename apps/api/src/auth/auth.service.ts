@@ -6,7 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { refreshSessions, users } from '@makemyentry/database';
-import { sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseService } from '../database/database.service.js';
 import {
@@ -140,5 +140,146 @@ export class AuthService {
         createdAt: user.createdAt,
       },
     };
+  }
+
+  async refresh(
+    rawRefreshToken: string | undefined,
+    metadata: SessionMetadata = {},
+  ): Promise<LoginResult> {
+    if (!rawRefreshToken) {
+      throw new UnauthorizedException('Refresh token is missing');
+    }
+
+    const tokenHash = hashOpaqueToken(rawRefreshToken);
+    const now = new Date();
+    const ttlDays = Number(
+      this.configService.get<string>('REFRESH_TOKEN_TTL_DAYS') ??
+        DEFAULT_REFRESH_TTL_DAYS,
+    );
+    const nextExpiresAt = new Date(
+      now.getTime() + ttlDays * 24 * 60 * 60 * 1000,
+    );
+    const nextRefreshToken = randomBytes(48).toString('base64url');
+    const nextTokenHash = hashOpaqueToken(nextRefreshToken);
+    const nextSessionId = randomUUID();
+
+    const result = await this.databaseService.db.transaction(async (tx) => {
+      const [session] = await tx
+        .select()
+        .from(refreshSessions)
+        .where(eq(refreshSessions.tokenHash, tokenHash))
+        .limit(1);
+
+      if (!session) {
+        throw new UnauthorizedException('Invalid refresh session');
+      }
+
+      if (session.revokedAt !== null) {
+        return { kind: 'reuse' as const, familyId: session.familyId };
+      }
+
+      if (session.expiresAt <= now) {
+        await tx
+          .update(refreshSessions)
+          .set({ revokedAt: now })
+          .where(eq(refreshSessions.id, session.id));
+        return { kind: 'expired' as const };
+      }
+
+      const [user] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, session.userId))
+        .limit(1);
+
+      if (!user) {
+        throw new UnauthorizedException('Invalid refresh session');
+      }
+
+      await tx.insert(refreshSessions).values({
+        id: nextSessionId,
+        userId: user.id,
+        familyId: session.familyId,
+        tokenHash: nextTokenHash,
+        expiresAt: nextExpiresAt,
+        userAgent: metadata.userAgent?.slice(0, 500),
+        ipAddress: metadata.ipAddress?.slice(0, 45),
+      });
+
+      const updated = await tx
+        .update(refreshSessions)
+        .set({
+          revokedAt: now,
+          replacedBySessionId: nextSessionId,
+        })
+        .where(
+          and(
+            eq(refreshSessions.id, session.id),
+            isNull(refreshSessions.revokedAt),
+          ),
+        )
+        .returning({ id: refreshSessions.id });
+
+      if (updated.length === 0) {
+        throw new UnauthorizedException('Refresh session already rotated');
+      }
+
+      return { kind: 'ok' as const, user };
+    });
+
+    if (result.kind === 'reuse') {
+      // Persist family revocation outside the rolled-back path.
+      await this.databaseService.db
+        .update(refreshSessions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(refreshSessions.familyId, result.familyId),
+            isNull(refreshSessions.revokedAt),
+          ),
+        );
+      throw new UnauthorizedException('Refresh token reuse detected');
+    }
+
+    if (result.kind === 'expired') {
+      throw new UnauthorizedException('Refresh session expired');
+    }
+
+    const user = result.user;
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      type: 'access',
+    });
+
+    return {
+      accessToken,
+      refreshToken: nextRefreshToken,
+      refreshExpiresAt: nextExpiresAt,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        imageUrl: user.imageUrl,
+        emailVerifiedAt: user.emailVerifiedAt,
+        createdAt: user.createdAt,
+      },
+    };
+  }
+
+  async logout(rawRefreshToken: string | undefined): Promise<void> {
+    if (!rawRefreshToken) {
+      return;
+    }
+
+    const tokenHash = hashOpaqueToken(rawRefreshToken);
+    await this.databaseService.db
+      .update(refreshSessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(refreshSessions.tokenHash, tokenHash),
+          isNull(refreshSessions.revokedAt),
+        ),
+      );
   }
 }
