@@ -9,6 +9,7 @@ import { HealthModule } from './health/health.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrganizersModule } from './organizers/organizers.module.js';
 import { UsersModule } from './users/users.module.js';
+import { VenuesModule } from './venues/venues.module.js';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     OrganizersModule,
     AdminModule,
+    VenuesModule,
   ],
 })
 export class AppModule {}
