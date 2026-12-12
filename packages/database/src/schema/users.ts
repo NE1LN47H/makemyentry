@@ -2,6 +2,7 @@
 import { sql } from 'drizzle-orm';
 import {
   pgTable,
+  text,
   uuid,
   varchar,
   timestamp,
@@ -16,6 +17,8 @@ export const users = pgTable(
     name: varchar('name', { length: 150 }).notNull(),
 
     email: varchar('email', { length: 255 }).notNull(),
+
+    passwordHash: text('password_hash'),
 
     imageUrl: varchar('image_url', { length: 500 }),
 
