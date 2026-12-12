@@ -4,6 +4,7 @@ export * from './refresh-sessions.js';
 export * from './auth-tokens.js';
 export * from './organizers.js';
 export * from './organizer-members.js';
+export * from './organizer-invitations.js';
 export * from './events.js';
 export * from './venues.js';
 export * from './ticket-types.js';
