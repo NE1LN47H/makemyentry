@@ -241,6 +241,15 @@ function EventDetailContent() {
             {/* Left Column: Event Summary */}
             <div className="lg:col-span-6 space-y-5">
               <div className="bg-surface rounded-3xl border border-line p-6 shadow-xs">
+                {event.coverImageUrl &&
+                  /^https?:\/\//i.test(event.coverImageUrl) && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={event.coverImageUrl}
+                      alt={event.title}
+                      className="w-full h-52 object-cover rounded-2xl mb-4 border border-line"
+                    />
+                  )}
                 <div className="flex items-center gap-2 mb-3">
                   <span className="px-3 py-1 rounded-full bg-surface-muted text-xs font-semibold uppercase tracking-wider">
                     {event.format.replace('_', ' ')}
