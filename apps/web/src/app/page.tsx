@@ -297,6 +297,15 @@ export default function DiscoverPage() {
                       className="group bg-surface rounded-3xl border border-line p-5 flex flex-col justify-between hover:border-obsidian/40 transition-all shadow-xs"
                     >
                       <div>
+                        {ev.coverImageUrl &&
+                          /^https?:\/\//i.test(ev.coverImageUrl) && (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={ev.coverImageUrl}
+                              alt={ev.title}
+                              className="w-full h-36 object-cover rounded-2xl mb-3 border border-line"
+                            />
+                          )}
                         <div className="flex items-center justify-between gap-2 mb-3">
                           <span className="px-2.5 py-1 rounded-full bg-surface-muted text-[11px] font-semibold uppercase tracking-wider text-ink">
                             {ev.format.replace('_', ' ')}

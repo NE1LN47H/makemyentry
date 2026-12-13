@@ -166,18 +166,19 @@ export function AppShell({
             <ThemeToggle darkSurface={dark} />
             {user ? (
               <div className="flex items-center gap-2">
-                <div
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm ${
+                <Link
+                  href="/profile"
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm transition-colors ${
                     dark
-                      ? 'bg-white/10 text-white'
-                      : 'bg-surface border border-line text-ink'
+                      ? 'bg-white/10 hover:bg-white/20 text-white'
+                      : 'bg-surface border border-line hover:bg-surface-muted text-ink'
                   }`}
                 >
                   <User className="w-4 h-4 text-mint" />
                   <span className="font-medium max-w-[140px] truncate">
                     {user.name}
                   </span>
-                </div>
+                </Link>
                 <button
                   type="button"
                   onClick={() => void logout()}

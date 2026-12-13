@@ -71,7 +71,10 @@ export function EventTicketPass({
         : 'Hybrid';
 
   return (
-    <div className="w-full max-w-sm break-inside-avoid">
+    <div
+      data-ticket-code={ticket.ticketCode}
+      className="w-full max-w-sm break-inside-avoid"
+    >
       {/* Event Header Above Card */}
       <div className="mb-3 px-1">
         <p className="text-xs text-white/65 font-medium">
