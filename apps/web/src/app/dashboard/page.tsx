@@ -74,6 +74,7 @@ export default function OrganizerDashboardPage() {
     'public',
   );
   const [eventAccessCode, setEventAccessCode] = useState('');
+  const [eventCoverImageUrl, setEventCoverImageUrl] = useState('');
   const [eventStartsAt, setEventStartsAt] = useState('');
   const [eventEndsAt, setEventEndsAt] = useState('');
 
@@ -92,7 +93,9 @@ export default function OrganizerDashboardPage() {
 
   // Invite
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'admin' | 'staff'>('staff');
+  const [inviteRole, setInviteRole] = useState<
+    'admin' | 'event_manager' | 'staff'
+  >('staff');
 
   const loadOrgs = useCallback(async () => {
     try {
@@ -226,6 +229,9 @@ export default function OrganizerDashboardPage() {
           ...(eventVisibility === 'private' && eventAccessCode.trim()
             ? { accessCode: eventAccessCode.trim() }
             : {}),
+          ...(eventCoverImageUrl.trim()
+            ? { coverImageUrl: eventCoverImageUrl.trim() }
+            : {}),
           startsAt: new Date(eventStartsAt).toISOString(),
           endsAt: new Date(eventEndsAt).toISOString(),
         }),
@@ -233,6 +239,7 @@ export default function OrganizerDashboardPage() {
       setEventTitle('');
       setEventSlug('');
       setEventAccessCode('');
+      setEventCoverImageUrl('');
       setFeedback('Event draft created.');
       await loadOrgWorkspace(selectedOrgId);
     } catch (err) {
@@ -353,6 +360,44 @@ export default function OrganizerDashboardPage() {
       setFeedback('Team invitation sent.');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Unable to send invite');
+    }
+  }
+
+  async function handleUpdateMemberRole(
+    memberUserId: string,
+    role: 'admin' | 'event_manager' | 'staff',
+  ) {
+    setError(null);
+    try {
+      await apiFetch(
+        `/organizers/${selectedOrgId}/members/${memberUserId}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ role }),
+        },
+      );
+      setFeedback('Member role updated.');
+      await loadOrgWorkspace(selectedOrgId);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to update member role',
+      );
+    }
+  }
+
+  async function handleRemoveMember(memberUserId: string) {
+    setError(null);
+    try {
+      await apiFetch(
+        `/organizers/${selectedOrgId}/members/${memberUserId}`,
+        { method: 'DELETE' },
+      );
+      setFeedback('Member removed.');
+      await loadOrgWorkspace(selectedOrgId);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to remove member',
+      );
     }
   }
 
@@ -628,10 +673,24 @@ export default function OrganizerDashboardPage() {
                           className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm"
                         />
                       )}
+                      <input
+                        type="url"
+                        value={eventCoverImageUrl}
+                        onChange={(e) => setEventCoverImageUrl(e.target.value)}
+                        placeholder="Cover image URL (optional https://...)"
+                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm"
+                      />
                       <DateTimePicker
                         label="Starts At"
                         value={eventStartsAt}
                         onChange={setEventStartsAt}
+                      />
+                      <input
+                        type="url"
+                        value={eventCoverImageUrl}
+                        onChange={(e) => setEventCoverImageUrl(e.target.value)}
+                        placeholder="Cover image URL (optional https://...)"
+                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm"
                       />
                       <DateTimePicker
                         label="Ends At"
@@ -807,7 +866,7 @@ export default function OrganizerDashboardPage() {
                       />
                       <button
                         type="submit"
-                        className="w-full rounded-full bg-mint text-obsidian font-semibold py-2.5 text-sm"
+                        className="w-full rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold py-2.5 text-sm"
                       >
                         Save Venue
                       </button>
@@ -845,16 +904,34 @@ export default function OrganizerDashboardPage() {
                       <select
                         value={inviteRole}
                         onChange={(e) =>
-                          setInviteRole(e.target.value as 'admin' | 'staff')
+                          setInviteRole(
+                            e.target.value as 'admin' | 'event_manager' | 'staff',
+                          )
                         }
-                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm"
+                        className="w-full rounded-2xl border border-line bg-canvas/50 px-3.5 py-2.5 text-sm text-ink"
                       >
-                        <option value="staff">Staff (Gate Check-in)</option>
-                        <option value="admin">Admin</option>
+                        <option
+                          value="staff"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Staff (Gate Check-in)
+                        </option>
+                        <option
+                          value="event_manager"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Event Manager
+                        </option>
+                        <option
+                          value="admin"
+                          className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                        >
+                          Admin
+                        </option>
                       </select>
                       <button
                         type="submit"
-                        className="w-full rounded-full bg-mint text-obsidian font-semibold py-2.5 text-sm"
+                        className="w-full rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold py-2.5 text-sm"
                       >
                         Send Invitation
                       </button>
@@ -863,15 +940,60 @@ export default function OrganizerDashboardPage() {
                       {members.map((m) => (
                         <div
                           key={m.userId}
-                          className="bg-surface rounded-3xl border border-line p-4 flex items-center justify-between"
+                          className="bg-surface rounded-3xl border border-line p-4 flex flex-wrap items-center justify-between gap-3"
                         >
                           <div>
                             <p className="font-semibold text-sm">{m.name}</p>
                             <p className="text-xs text-ink-muted">{m.email}</p>
                           </div>
-                          <span className="px-3 py-1 rounded-full bg-surface-muted text-xs font-semibold uppercase">
-                            {m.role}
-                          </span>
+                          {m.role === 'owner' ? (
+                            <span className="px-3 py-1 rounded-full bg-surface-muted text-xs font-semibold uppercase">
+                              owner
+                            </span>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <select
+                                aria-label={`Role for ${m.name}`}
+                                value={m.role}
+                                onChange={(e) =>
+                                  void handleUpdateMemberRole(
+                                    m.userId,
+                                    e.target.value as
+                                      | 'admin'
+                                      | 'event_manager'
+                                      | 'staff',
+                                  )
+                                }
+                                className="rounded-full border border-line bg-canvas px-3 py-1 text-xs font-semibold text-ink"
+                              >
+                                <option
+                                  value="staff"
+                                  className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                                >
+                                  staff
+                                </option>
+                                <option
+                                  value="event_manager"
+                                  className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                                >
+                                  event_manager
+                                </option>
+                                <option
+                                  value="admin"
+                                  className="bg-white text-[#0D1510] dark:bg-[#152019] dark:text-[#F4F7F4]"
+                                >
+                                  admin
+                                </option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveMember(m.userId)}
+                                className="rounded-full bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-200 px-3 py-1 text-xs font-semibold"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
