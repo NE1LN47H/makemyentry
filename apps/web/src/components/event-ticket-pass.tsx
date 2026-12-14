@@ -77,11 +77,11 @@ export function EventTicketPass({
     >
       {/* Event Header Above Card */}
       <div className="mb-3 px-1">
-        <p className="text-xs text-white/65 font-medium">
+        <p className="text-xs text-ink-muted font-medium">
           {formatEventDate(ticket.eventStartsAt, ticket.eventTimezone)},{' '}
           {formatEventTime(ticket.eventStartsAt, ticket.eventTimezone)}
         </p>
-        <h2 className="text-xl font-bold text-white tracking-tight truncate">
+        <h2 className="text-xl font-bold text-ink tracking-tight truncate">
           {ticket.eventTitle}
         </h2>
       </div>
@@ -89,11 +89,11 @@ export function EventTicketPass({
       {/* Stacked-Wallet Translucent Lip */}
       <div
         aria-hidden="true"
-        className="w-[88%] mx-auto h-3 rounded-t-2xl bg-white/20 -mb-1 print:hidden"
+        className="w-[88%] mx-auto h-3 rounded-t-2xl bg-ink/15 dark:bg-white/20 -mb-1 print:hidden"
       />
 
       {/* Perforated White Ticket Card */}
-      <div className="relative bg-white text-[#0D1510] rounded-3xl shadow-2xl overflow-hidden print:border print:border-[#D9E2DA] print:shadow-none">
+      <div className="relative bg-white text-[#0D1510] rounded-3xl border border-line shadow-xl overflow-hidden print:border-[#D9E2DA] print:shadow-none">
         <div className="p-6 pb-5 space-y-5">
           {/* Attendee */}
           <div className="flex items-start justify-between gap-3">
@@ -190,9 +190,9 @@ export function EventTicketPass({
 
         {/* Semicircular Perforation Cutouts + Dashed Divider */}
         <div className="relative flex items-center">
-          <div className="w-7 h-7 rounded-full bg-[#0D1510] -ml-3.5 shrink-0 print:bg-white print:border print:border-[#D9E2DA]" />
+          <div className="w-7 h-7 rounded-full bg-canvas border-r border-line -ml-3.5 shrink-0 print:bg-white print:border-[#D9E2DA]" />
           <div className="flex-1 border-t-2 border-dashed border-[#D9E2DA] mx-1" />
-          <div className="w-7 h-7 rounded-full bg-[#0D1510] -mr-3.5 shrink-0 print:bg-white print:border print:border-[#D9E2DA]" />
+          <div className="w-7 h-7 rounded-full bg-canvas border-l border-line -mr-3.5 shrink-0 print:bg-white print:border-[#D9E2DA]" />
         </div>
 
         {/* Wide Scannable QR Stub */}

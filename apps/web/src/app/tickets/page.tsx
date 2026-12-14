@@ -40,28 +40,28 @@ export default function TicketWalletPage() {
   }, [tickets, filter]);
 
   return (
-    <AppShell dark>
+    <AppShell>
       <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 md:pt-9">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-7 print:hidden">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
+              className="w-10 h-10 rounded-full bg-surface border border-line hover:bg-surface-muted text-ink flex items-center justify-center transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
                 Upcoming Events
               </h1>
-              <p className="text-xs text-white/60">
+              <p className="text-xs text-ink-muted">
                 Present your QR pass at the venue entrance
               </p>
             </div>
           </div>
 
           {tickets.length > 0 && (
-            <div className="inline-flex p-1 rounded-full bg-white/10">
+            <div className="inline-flex p-1 rounded-full bg-surface border border-line">
               {(
                 [
                   { id: 'all', label: 'All' },
@@ -75,8 +75,8 @@ export default function TicketWalletPage() {
                   onClick={() => setFilter(tab.id)}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
                     filter === tab.id
-                      ? 'bg-mint text-[#0D1510]'
-                      : 'text-white/70 hover:text-white'
+                      ? 'bg-ink text-canvas'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   {tab.label}
@@ -87,8 +87,8 @@ export default function TicketWalletPage() {
         </div>
 
         {!authLoading && !user ? (
-          <div className="rounded-3xl bg-white/5 border border-white/10 p-8 text-center">
-            <p className="text-sm text-white/70 mb-4">
+          <div className="rounded-3xl bg-surface border border-line p-8 text-center">
+            <p className="text-sm text-ink-muted mb-4">
               Sign in to access your QR ticket wallet.
             </p>
             <Link
@@ -99,12 +99,12 @@ export default function TicketWalletPage() {
             </Link>
           </div>
         ) : loading ? (
-          <div className="h-96 max-w-sm mx-auto rounded-3xl bg-white/10 animate-pulse" />
+          <div className="h-96 max-w-sm mx-auto rounded-3xl bg-surface border border-line animate-pulse" />
         ) : filteredTickets.length === 0 ? (
-          <div className="rounded-3xl bg-white/5 border border-white/10 p-8 text-center">
+          <div className="rounded-3xl bg-surface border border-line p-8 text-center">
             <Ticket className="w-8 h-8 text-mint mx-auto mb-3" />
-            <p className="font-semibold mb-1">No passes found</p>
-            <p className="text-sm text-white/60 mb-5">
+            <p className="font-semibold text-ink mb-1">No passes found</p>
+            <p className="text-sm text-ink-muted mb-5">
               Confirmed event bookings will appear here with scannable QR codes.
             </p>
             <Link
