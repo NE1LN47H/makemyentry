@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, ShieldAlert, User } from 'lucide-react';
 import { AppShell } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
+import { SkeletonBlock } from '../../components/skeletons';
 import { ApiError, apiFetch } from '../../lib/api';
 
 export default function ProfilePage() {
@@ -87,7 +88,20 @@ export default function ProfilePage() {
             </Link>
           </div>
         ) : authLoading ? (
-          <div className="h-56 rounded-3xl bg-surface border border-line animate-pulse" />
+          <div className="bg-surface rounded-3xl border border-line p-6 sm:p-7 space-y-5">
+            <div className="flex items-center justify-between pb-4 border-b border-line">
+              <div className="flex items-center gap-3">
+                <SkeletonBlock className="w-11 h-11 rounded-2xl" />
+                <div className="space-y-1.5">
+                  <SkeletonBlock className="h-3 w-12" />
+                  <SkeletonBlock className="h-4 w-44" />
+                </div>
+              </div>
+              <SkeletonBlock className="h-6 w-20 rounded-full" />
+            </div>
+            <SkeletonBlock className="h-11 w-full rounded-2xl" />
+            <SkeletonBlock className="h-10 w-36 rounded-full" />
+          </div>
         ) : (
           <div className="bg-surface rounded-3xl border border-line p-6 sm:p-7 space-y-5 shadow-xs">
             {error && (

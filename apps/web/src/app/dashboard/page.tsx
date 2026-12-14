@@ -15,6 +15,7 @@ import {
 import { AppShell } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
 import { DateTimePicker } from '../../components/date-time-picker';
+import { CardListSkeleton } from '../../components/skeletons';
 import {
   ApiError,
   apiFetch,
@@ -492,7 +493,7 @@ export default function OrganizerDashboardPage() {
             )}
 
             {loading ? (
-              <div className="h-44 rounded-3xl bg-surface border border-line animate-pulse" />
+              <CardListSkeleton count={2} />
             ) : orgs.length === 0 ? (
               <div className="bg-surface rounded-3xl border border-line p-8 text-center">
                 <Building2 className="w-8 h-8 text-ink-muted mx-auto mb-3" />

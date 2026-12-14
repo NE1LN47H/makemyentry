@@ -11,6 +11,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AppShell } from '../../../../../components/app-shell';
+import { CardListSkeleton } from '../../../../../components/skeletons';
 import { ApiError, apiFetch } from '../../../../../lib/api';
 
 interface CheckInSummary {
@@ -279,7 +280,7 @@ export default function EventCheckInPage() {
       fallback={
         <AppShell>
           <div className="max-w-4xl mx-auto px-4 pt-8">
-            <div className="h-48 rounded-3xl bg-surface border border-line animate-pulse" />
+            <CardListSkeleton count={2} />
           </div>
         </AppShell>
       }
