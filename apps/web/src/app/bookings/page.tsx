@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, CalendarCheck, Clock } from 'lucide-react';
 import { AppShell } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
+import { BookingsSkeleton } from '../../components/skeletons';
 import {
   apiFetch,
   formatEventDate,
@@ -67,14 +68,7 @@ export default function BookingsPage() {
             </Link>
           </div>
         ) : loading ? (
-          <div className="space-y-3">
-            {[1, 2].map((i) => (
-              <div
-                key={i}
-                className="h-28 rounded-3xl bg-surface border border-line animate-pulse"
-              />
-            ))}
-          </div>
+          <BookingsSkeleton />
         ) : bookings.length === 0 ? (
           <div className="bg-surface rounded-3xl border border-line p-8 text-center">
             <CalendarCheck className="w-8 h-8 text-ink-muted mx-auto mb-3" />

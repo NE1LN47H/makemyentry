@@ -6,6 +6,7 @@ import { ArrowLeft, Ticket } from 'lucide-react';
 import { AppShell } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
 import { EventTicketPass } from '../../components/event-ticket-pass';
+import { TicketWalletSkeleton } from '../../components/skeletons';
 import { apiFetch, type WalletTicket } from '../../lib/api';
 
 type TicketFilter = 'all' | 'valid' | 'used';
@@ -99,7 +100,7 @@ export default function TicketWalletPage() {
             </Link>
           </div>
         ) : loading ? (
-          <div className="h-96 max-w-sm mx-auto rounded-3xl bg-surface border border-line animate-pulse" />
+          <TicketWalletSkeleton />
         ) : filteredTickets.length === 0 ? (
           <div className="rounded-3xl bg-surface border border-line p-8 text-center">
             <Ticket className="w-8 h-8 text-mint mx-auto mb-3" />

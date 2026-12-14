@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck, ShieldAlert } from 'lucide-react';
 import { AppShell } from '../../components/app-shell';
 import { useAuth } from '../../components/auth-provider';
+import { CardListSkeleton } from '../../components/skeletons';
 import { ApiError, apiFetch } from '../../lib/api';
 
 type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
@@ -162,7 +163,7 @@ export default function AdminPage() {
             </p>
           </div>
         ) : loading ? (
-          <div className="h-48 rounded-3xl bg-surface border border-line animate-pulse" />
+          <CardListSkeleton count={3} />
         ) : (
           <div className="space-y-4">
             {error && (
