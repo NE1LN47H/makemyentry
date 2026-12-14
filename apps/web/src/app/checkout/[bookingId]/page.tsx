@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { AppShell } from '../../../components/app-shell';
+import { SkeletonBlock } from '../../../components/skeletons';
 import { ApiError, apiFetch, formatInr, type BookingSummary } from '../../../lib/api';
 
 declare global {
@@ -186,7 +187,20 @@ function CheckoutContent() {
         </div>
 
         {loading ? (
-          <div className="h-64 rounded-3xl bg-surface border border-line animate-pulse" />
+          <div className="bg-surface rounded-3xl border border-line p-6 sm:p-7 space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="space-y-2">
+                <SkeletonBlock className="h-3 w-28" />
+                <SkeletonBlock className="h-6 w-48" />
+              </div>
+              <SkeletonBlock className="h-7 w-16 rounded-full" />
+            </div>
+            <div className="rounded-2xl bg-canvas/70 border border-line p-4 space-y-3">
+              <SkeletonBlock className="h-4 w-full" />
+              <SkeletonBlock className="h-5 w-1/2" />
+            </div>
+            <SkeletonBlock className="h-12 w-full rounded-full" />
+          </div>
         ) : !detail ? (
           <div className="bg-surface rounded-3xl border border-line p-7 text-center">
             <p className="text-sm text-red-700 mb-3">
@@ -304,7 +318,11 @@ export default function CheckoutPage() {
       fallback={
         <AppShell>
           <div className="max-w-xl mx-auto px-4 pt-10">
-            <div className="h-64 rounded-3xl bg-surface border border-line animate-pulse" />
+            <div className="bg-surface rounded-3xl border border-line p-6 space-y-4">
+              <SkeletonBlock className="h-6 w-44" />
+              <SkeletonBlock className="h-24 w-full rounded-2xl" />
+              <SkeletonBlock className="h-11 w-full rounded-full" />
+            </div>
           </div>
         </AppShell>
       }

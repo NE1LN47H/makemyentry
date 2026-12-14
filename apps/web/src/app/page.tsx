@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/app-shell';
 import { useAuth } from '../components/auth-provider';
+import { DiscoverySkeleton } from '../components/skeletons';
 import {
   apiFetch,
   formatEventDate,
@@ -191,14 +192,7 @@ export default function DiscoverPage() {
 
         {/* Content */}
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {[1, 2, 3].map((idx) => (
-              <div
-                key={idx}
-                className="h-56 rounded-3xl bg-surface/70 border border-line animate-pulse"
-              />
-            ))}
-          </div>
+          <DiscoverySkeleton />
         ) : filteredEvents.length === 0 ? (
           <div className="bg-surface rounded-3xl border border-line p-10 text-center">
             <Sparkles className="w-8 h-8 text-ink-muted mx-auto mb-3" />

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../../../components/app-shell';
 import { useAuth } from '../../../components/auth-provider';
+import { EventDetailSkeleton } from '../../../components/skeletons';
 import {
   ApiError,
   apiFetch,
@@ -197,7 +198,7 @@ function EventDetailContent() {
         </div>
 
         {loading ? (
-          <div className="h-72 rounded-3xl bg-surface border border-line animate-pulse" />
+          <EventDetailSkeleton />
         ) : needsAccessCode ? (
           <div className="max-w-md mx-auto bg-surface rounded-3xl border border-line p-7 shadow-xs">
             <div className="w-11 h-11 rounded-2xl bg-obsidian text-mint flex items-center justify-center mb-4">
@@ -442,7 +443,7 @@ export default function EventDetailPage() {
       fallback={
         <AppShell>
           <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-8">
-            <div className="h-72 rounded-3xl bg-surface border border-line animate-pulse" />
+            <EventDetailSkeleton />
           </div>
         </AppShell>
       }
