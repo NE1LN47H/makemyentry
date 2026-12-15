@@ -1,0 +1,105 @@
+name: Nightly Build
+
+on:
+  schedule:
+    # Runs daily at 02:00 UTC (07:30 IST)
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nightly-verify:
+    name: Nightly Build, Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: pnpm build
+
+      - name: Lint workspace packages
+        run: pnpm lint
+
+      - name: Typecheck workspace packages
+        run: pnpm typecheck
+
+      - name: Run API unit tests
+        run: pnpm --filter api test
+
+      - name: Run API e2e tests
+        run: pnpm --filter api test:e2e
+
+      - name: Dependency security audit (high+)
+        run: pnpm audit --audit-level=high
+        continue-on-error: true
+
+  nightly-integration:
+    name: Nightly PostgreSQL Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: makemyentry_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/makemyentry_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/makemyentry_test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'develop' || github.ref }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @makemyentry/database
+        run: pnpm --filter @makemyentry/database build
+
+      - name: Apply Drizzle migrations to test PostgreSQL
+        run: pnpm --filter @makemyentry/database db:migrate
+
+      - name: Run API PostgreSQL integration tests
+        run: pnpm --filter api test:int
