@@ -1,6 +1,17 @@
+import type { ComponentProps } from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/theme/tokens';
+
+function renderTabIcon(name: ComponentProps<typeof Ionicons>['name']) {
+  return ({ color, size }: { color: unknown; size: number }) => (
+    <Ionicons
+      name={name}
+      size={size}
+      color={typeof color === 'string' ? color : undefined}
+    />
+  );
+}
 
 export default function TabsLayout() {
   const { colors } = useTheme();
@@ -28,18 +39,14 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: 'Discover',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="compass-outline" size={size} color={color} />
-          ),
+          tabBarIcon: renderTabIcon('compass-outline'),
         }}
       />
       <Tabs.Screen
         name="bookings"
         options={{
           title: 'Bookings',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={color} />
-          ),
+          tabBarIcon: renderTabIcon('calendar-outline'),
         }}
       />
       <Tabs.Screen
@@ -55,18 +62,14 @@ export default function TabsLayout() {
           },
           tabBarActiveTintColor: '#4ADE80',
           tabBarInactiveTintColor: 'rgba(255,255,255,0.55)',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="ticket-outline" size={size} color={color} />
-          ),
+          tabBarIcon: renderTabIcon('ticket-outline'),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
-          ),
+          tabBarIcon: renderTabIcon('person-outline'),
         }}
       />
     </Tabs>
