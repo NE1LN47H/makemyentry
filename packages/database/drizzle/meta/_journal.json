@@ -141,6 +141,13 @@
       "when": 1797063749851,
       "tag": "0019_ambitious_the_stranger",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797425917021,
+      "tag": "0020_stale_iron_patriot",
+      "breakpoints": true
     }
   ]
 }
