@@ -1,5 +1,13 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import {
+  ApiError,
+  MOBILE_PLATFORM_HEADER,
+  NetworkError,
+  createApiClient,
+  type RefreshResult,
+  type TokenStorage,
+} from './api-client';
 
 export const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL ??
@@ -7,85 +15,35 @@ export const API_BASE_URL =
     ? 'http://10.0.2.2:4000/api/v1'
     : 'http://localhost:4000/api/v1');
 
-const ACCESS_TOKEN_KEY = 'mme_access_token';
-let inMemoryToken: string | null = null;
+const secureStoreAdapter: TokenStorage = {
+  getItem: (key) => SecureStore.getItemAsync(key),
+  setItem: (key, value) => SecureStore.setItemAsync(key, value),
+  deleteItem: (key) => SecureStore.deleteItemAsync(key),
+};
 
-export class ApiError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
+const client = createApiClient({
+  baseUrl: API_BASE_URL,
+  storage: secureStoreAdapter,
+});
 
-export async function saveAccessToken(token: string | null): Promise<void> {
-  inMemoryToken = token;
-  try {
-    if (token) {
-      await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token);
-    } else {
-      await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
-    }
-  } catch {
-    // ignore secure-store errors on unsupported targets
-  }
-}
+export {
+  ApiError,
+  MOBILE_PLATFORM_HEADER,
+  NetworkError,
+  type RefreshResult,
+};
 
-export async function loadAccessToken(): Promise<string | null> {
-  if (inMemoryToken) return inMemoryToken;
-  try {
-    const stored = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
-    inMemoryToken = stored;
-    return stored;
-  } catch {
-    return null;
-  }
-}
-
-export async function apiFetch<T>(
-  path: string,
-  options: RequestInit & { auth?: boolean } = {},
-): Promise<T> {
-  const { auth = true, headers, ...init } = options;
-  const reqHeaders = new Headers(headers);
-  if (!reqHeaders.has('Content-Type') && init.body) {
-    reqHeaders.set('Content-Type', 'application/json');
-  }
-  if (auth) {
-    const token = await loadAccessToken();
-    if (token) {
-      reqHeaders.set('Authorization', `Bearer ${token}`);
-    }
-  }
-
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: reqHeaders,
-  });
-
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const errBody = (await res.json()) as { message?: string | string[] };
-      if (Array.isArray(errBody.message)) {
-        message = errBody.message.join(', ');
-      } else if (typeof errBody.message === 'string') {
-        message = errBody.message;
-      }
-    } catch {
-      // ignore non-JSON error bodies
-    }
-    throw new ApiError(res.status, message);
-  }
-
-  if (res.status === 204) {
-    return undefined as T;
-  }
-
-  return (await res.json()) as T;
-}
+export const {
+  apiFetch,
+  saveAccessToken,
+  loadAccessToken,
+  saveRefreshToken,
+  loadRefreshToken,
+  saveSessionTokens,
+  clearSessionTokens,
+  refreshAccessToken,
+  setOnSessionInvalidated,
+} = client;
 
 export interface AuthUser {
   id: string;
