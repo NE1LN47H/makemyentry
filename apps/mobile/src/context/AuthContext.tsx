@@ -7,9 +7,14 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ApiError,
+  MOBILE_PLATFORM_HEADER,
   apiFetch,
+  clearSessionTokens,
   loadAccessToken,
-  saveAccessToken,
+  loadRefreshToken,
+  saveSessionTokens,
+  setOnSessionInvalidated,
   type AuthUser,
 } from '../lib/api';
 
@@ -30,35 +35,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     try {
-      const token = await loadAccessToken();
-      if (!token) {
+      const [accessToken, refreshToken] = await Promise.all([
+        loadAccessToken(),
+        loadRefreshToken(),
+      ]);
+      if (!accessToken && !refreshToken) {
         setUser(null);
         return;
       }
       const me = await apiFetch<{ user: AuthUser }>('/users/me');
       setUser(me.user);
-    } catch {
-      await saveAccessToken(null);
-      setUser(null);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        await clearSessionTokens();
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    setOnSessionInvalidated(() => setUser(null));
     void refreshProfile();
+    return () => setOnSessionInvalidated(null);
   }, [refreshProfile]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await apiFetch<{ accessToken: string; user: AuthUser }>(
-      '/auth/login',
-      {
-        method: 'POST',
-        auth: false,
-        body: JSON.stringify({ email, password }),
-      },
-    );
-    await saveAccessToken(res.accessToken);
+    const res = await apiFetch<{
+      accessToken: string;
+      refreshToken?: string;
+      user: AuthUser;
+    }>('/auth/login', {
+      method: 'POST',
+      auth: false,
+      headers: MOBILE_PLATFORM_HEADER,
+      body: JSON.stringify({ email, password }),
+    });
+    await saveSessionTokens({
+      accessToken: res.accessToken,
+      refreshToken: res.refreshToken ?? null,
+    });
     setUser(res.user);
     return res.user;
   }, []);
@@ -76,11 +93,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      await apiFetch('/auth/logout', { method: 'POST' });
+      const refreshToken = await loadRefreshToken();
+      await apiFetch('/auth/logout', {
+        method: 'POST',
+        headers: MOBILE_PLATFORM_HEADER,
+        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+      });
     } catch {
       // ignore network error during logout
     } finally {
-      await saveAccessToken(null);
+      await clearSessionTokens();
       setUser(null);
     }
   }, []);
