@@ -16,6 +16,7 @@ import { AuthService } from './auth.service.js';
 import type { AuthUserDto } from './dto/auth-user.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
@@ -43,6 +44,10 @@ export class AuthController {
     if (!allowed.includes(origin)) {
       throw new ForbiddenException('Invalid request origin');
     }
+  }
+
+  private isMobileClient(req: Request): boolean {
+    return req.get('x-client-platform')?.toLowerCase() === 'mobile';
   }
 
   private setRefreshCookie(
@@ -76,7 +81,7 @@ export class AuthController {
     @Body() dto: LoginDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<{ accessToken: string; user: AuthUserDto }> {
+  ): Promise<{ accessToken: string; refreshToken?: string; user: AuthUserDto }> {
     const result = await this.authService.login(dto, {
       userAgent: req.get('user-agent'),
       ipAddress: req.ip,
@@ -86,6 +91,7 @@ export class AuthController {
 
     return {
       accessToken: result.accessToken,
+      ...(this.isMobileClient(req) ? { refreshToken: result.refreshToken } : {}),
       user: result.user,
     };
   }
@@ -93,13 +99,15 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(
+    @Body() dto: RefreshTokenDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<{ accessToken: string; user: AuthUserDto }> {
+  ): Promise<{ accessToken: string; refreshToken?: string; user: AuthUserDto }> {
     this.assertAllowedOrigin(req);
 
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
-    const rawRefreshToken = cookies?.[REFRESH_COOKIE_NAME];
+    const rawRefreshToken =
+      cookies?.[REFRESH_COOKIE_NAME] ?? dto?.refreshToken;
 
     const result = await this.authService.refresh(rawRefreshToken, {
       userAgent: req.get('user-agent'),
@@ -110,6 +118,7 @@ export class AuthController {
 
     return {
       accessToken: result.accessToken,
+      ...(this.isMobileClient(req) ? { refreshToken: result.refreshToken } : {}),
       user: result.user,
     };
   }
@@ -117,13 +126,15 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   async logout(
+    @Body() dto: RefreshTokenDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ success: true }> {
     this.assertAllowedOrigin(req);
 
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
-    const rawRefreshToken = cookies?.[REFRESH_COOKIE_NAME];
+    const rawRefreshToken =
+      cookies?.[REFRESH_COOKIE_NAME] ?? dto?.refreshToken;
 
     await this.authService.logout(rawRefreshToken);
 

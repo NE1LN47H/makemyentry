@@ -127,4 +127,81 @@ describe('Auth Refresh & Logout (integration)', () => {
       .set('Cookie', activeCookie)
       .expect(401);
   });
+
+  it('supports mobile header/body refresh token delivery, rotation, reuse detection, and logout without leaking token to web', async () => {
+    const suffix = randomUUID();
+    const email = `mobile.refresh.${suffix}@example.com`;
+    const password = 'StrongPassword!123';
+
+    const reg = await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({ name: 'Mobile Refresh User', email, password })
+      .expect(201);
+    createdUserIds.push((reg.body as { user: { id: string } }).user.id);
+
+    // Web login (no mobile header) must NOT return refreshToken in JSON body
+    const webLoginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email, password })
+      .expect(200);
+    expect(
+      (webLoginRes.body as { refreshToken?: string }).refreshToken,
+    ).toBeUndefined();
+
+    // Mobile login returns refreshToken in JSON body
+    const mobileLoginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .set('x-client-platform', 'mobile')
+      .send({ email, password })
+      .expect(200);
+    const firstMobileRefresh = (mobileLoginRes.body as { refreshToken?: string })
+      .refreshToken;
+    expect(typeof firstMobileRefresh).toBe('string');
+
+    // Mobile refresh rotates token via body
+    const refreshRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('x-client-platform', 'mobile')
+      .send({ refreshToken: firstMobileRefresh })
+      .expect(200);
+    const secondMobileRefresh = (refreshRes.body as { refreshToken?: string })
+      .refreshToken;
+    expect(typeof secondMobileRefresh).toBe('string');
+    expect(secondMobileRefresh).not.toBe(firstMobileRefresh);
+
+    // Reuse of rotated mobile refresh token fails with 401 and revokes family
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('x-client-platform', 'mobile')
+      .send({ refreshToken: firstMobileRefresh })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('x-client-platform', 'mobile')
+      .send({ refreshToken: secondMobileRefresh })
+      .expect(401);
+
+    // Fresh mobile login -> logout via body -> refresh fails
+    const login2Res = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .set('x-client-platform', 'mobile')
+      .send({ email, password })
+      .expect(200);
+    const activeRefresh = (login2Res.body as { refreshToken: string })
+      .refreshToken;
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('x-client-platform', 'mobile')
+      .send({ refreshToken: activeRefresh })
+      .expect(200)
+      .expect({ success: true });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('x-client-platform', 'mobile')
+      .send({ refreshToken: activeRefresh })
+      .expect(401);
+  });
 });
