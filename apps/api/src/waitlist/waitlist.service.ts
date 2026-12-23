@@ -1,0 +1,439 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  events,
+  organizers,
+  ticketTypes,
+  waitlistEntries,
+} from '@makemyentry/database';
+import { and, eq, sql } from 'drizzle-orm';
+import { hashOpaqueToken } from '../auth/auth.constants.js';
+import { DatabaseService } from '../database/database.service.js';
+import type { JoinWaitlistDto } from './dto/join-waitlist.dto.js';
+
+export type WaitlistStatus =
+  | 'waiting'
+  | 'offered'
+  | 'claimed'
+  | 'expired'
+  | 'cancelled';
+
+export interface WaitlistEntryEventSummary {
+  id: string;
+  title: string;
+  slug: string;
+  coverImageUrl: string | null;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  status: string;
+}
+
+export interface WaitlistEntryTicketTypeSummary {
+  id: string;
+  name: string;
+  priceInPaise: number;
+  status: string;
+}
+
+export interface WaitlistEntryResponse {
+  id: string;
+  event: WaitlistEntryEventSummary;
+  ticketType: WaitlistEntryTicketTypeSummary;
+  quantity: number;
+  status: WaitlistStatus;
+  queuePosition: number | null;
+  offerExpiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WaitlistLeaveResponse {
+  id: string;
+  eventId: string;
+  ticketTypeId: string;
+  quantity: number;
+  status: WaitlistStatus;
+  queuePosition: null;
+  offerExpiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface WaitlistListRow extends Record<string, unknown> {
+  id: string;
+  quantity: number;
+  status: WaitlistStatus;
+  queue_position: number | null;
+  offer_expires_at: Date | string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+  event_id: string;
+  event_title: string;
+  event_slug: string;
+  event_cover_image_url: string | null;
+  event_starts_at: Date | string;
+  event_ends_at: Date | string;
+  event_timezone: string;
+  event_status: string;
+  ticket_type_id: string;
+  ticket_type_name: string;
+  ticket_type_price_in_paise: number;
+  ticket_type_status: string;
+}
+
+const RECENT_INACTIVE_DAYS = 30;
+const WAITLIST_LIST_LIMIT = 50;
+const ALLOWED_WAITLIST_TICKET_STATUSES = new Set(['active', 'sold_out']);
+
+function isUniqueViolation(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) {
+    return false;
+  }
+  const err = error as { code?: unknown; cause?: { code?: unknown } };
+  return err.code === '23505' || err.cause?.code === '23505';
+}
+
+function toIsoString(value: Date | string): string {
+  return value instanceof Date
+    ? value.toISOString()
+    : new Date(value).toISOString();
+}
+
+function toNullableIsoString(value: Date | string | null): string | null {
+  return value === null ? null : toIsoString(value);
+}
+
+@Injectable()
+export class WaitlistService {
+  constructor(private readonly databaseService: DatabaseService) {}
+
+  async join(
+    userId: string,
+    eventId: string,
+    ticketTypeId: string,
+    dto: JoinWaitlistDto,
+    headerAccessCode?: string,
+  ): Promise<WaitlistEntryResponse> {
+    if (!Number.isInteger(dto.quantity) || dto.quantity < 1) {
+      throw new BadRequestException('Quantity must be an integer of at least 1');
+    }
+
+    const now = new Date();
+    const suppliedAccessCode = headerAccessCode ?? dto.accessCode;
+
+    return this.databaseService.db.transaction(async (tx) => {
+      const [eventRow] = await tx
+        .select({
+          event: events,
+          approvalStatus: organizers.approvalStatus,
+        })
+        .from(events)
+        .innerJoin(organizers, eq(events.organizerId, organizers.id))
+        .where(eq(events.id, eventId))
+        .limit(1);
+
+      if (
+        !eventRow ||
+        eventRow.event.status !== 'published' ||
+        eventRow.approvalStatus !== 'approved'
+      ) {
+        throw new NotFoundException('Event is not available for waitlist');
+      }
+
+      if (eventRow.event.visibility === 'private') {
+        const trimmedCode = suppliedAccessCode?.trim();
+        if (
+          !trimmedCode ||
+          !eventRow.event.accessCodeHash ||
+          hashOpaqueToken(trimmedCode) !== eventRow.event.accessCodeHash
+        ) {
+          throw new ForbiddenException('Valid event access code required');
+        }
+      }
+
+      if (eventRow.event.startsAt <= now) {
+        throw new BadRequestException('Event has already started');
+      }
+
+      // Lock the ticket type row with FOR SHARE so concurrent inventory mutations
+      // (which acquire FOR NO KEY UPDATE) cannot race with the availability check,
+      // while multiple waitlist joins on the same sold-out tier do not block each other.
+      const [ticketType] = await tx
+        .select()
+        .from(ticketTypes)
+        .where(
+          and(
+            eq(ticketTypes.id, ticketTypeId),
+            eq(ticketTypes.eventId, eventId),
+          ),
+        )
+        .for('share')
+        .limit(1);
+
+      if (!ticketType) {
+        throw new NotFoundException('Ticket type not found for this event');
+      }
+
+      if (!ALLOWED_WAITLIST_TICKET_STATUSES.has(ticketType.status)) {
+        throw new ConflictException(
+          `Ticket type "${ticketType.name}" is not available for waitlist`,
+        );
+      }
+
+      if (ticketType.salesStartAt && ticketType.salesStartAt > now) {
+        throw new BadRequestException(
+          `Ticket sales for "${ticketType.name}" have not started yet`,
+        );
+      }
+
+      if (ticketType.salesEndAt && ticketType.salesEndAt <= now) {
+        throw new BadRequestException(
+          `Ticket sales for "${ticketType.name}" have ended`,
+        );
+      }
+
+      if (
+        dto.quantity < ticketType.minPerOrder ||
+        dto.quantity > ticketType.maxPerOrder
+      ) {
+        throw new BadRequestException(
+          `Quantity for "${ticketType.name}" must be between ${ticketType.minPerOrder} and ${ticketType.maxPerOrder}`,
+        );
+      }
+
+      const available =
+        ticketType.quantity -
+        ticketType.quantitySold -
+        ticketType.quantityReserved;
+      if (available > 0) {
+        throw new ConflictException(
+          `Tickets are still available for "${ticketType.name}"`,
+        );
+      }
+
+      let created: typeof waitlistEntries.$inferSelect;
+      try {
+        const [inserted] = await tx
+          .insert(waitlistEntries)
+          .values({
+            eventId,
+            ticketTypeId,
+            userId,
+            quantity: dto.quantity,
+            status: 'waiting',
+          })
+          .returning();
+        created = inserted;
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          throw new ConflictException(
+            'You already have an active waitlist entry for this ticket type',
+          );
+        }
+        throw error;
+      }
+
+      // Compute FIFO position inside PostgreSQL to preserve microsecond timestamp precision.
+      const positionRows = await tx.execute<{ queue_position: number }>(sql`
+        SELECT (1 + COUNT(ahead.id))::int AS queue_position
+        FROM waitlist_entries target
+        LEFT JOIN waitlist_entries ahead
+          ON ahead.ticket_type_id = target.ticket_type_id
+          AND ahead.status = 'waiting'
+          AND (
+            ahead.created_at < target.created_at
+            OR (ahead.created_at = target.created_at AND ahead.id < target.id)
+          )
+        WHERE target.id = ${created.id}
+      `);
+
+      const queuePosition = Number(positionRows[0]?.queue_position ?? 1);
+
+      return {
+        id: created.id,
+        event: {
+          id: eventRow.event.id,
+          title: eventRow.event.title,
+          slug: eventRow.event.slug,
+          coverImageUrl: eventRow.event.coverImageUrl,
+          startsAt: eventRow.event.startsAt.toISOString(),
+          endsAt: eventRow.event.endsAt.toISOString(),
+          timezone: eventRow.event.timezone,
+          status: eventRow.event.status,
+        },
+        ticketType: {
+          id: ticketType.id,
+          name: ticketType.name,
+          priceInPaise: ticketType.priceInPaise,
+          status: ticketType.status,
+        },
+        quantity: created.quantity,
+        status: created.status,
+        queuePosition,
+        offerExpiresAt: created.offerExpiresAt
+          ? created.offerExpiresAt.toISOString()
+          : null,
+        createdAt: created.createdAt.toISOString(),
+        updatedAt: created.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async leave(
+    userId: string,
+    eventId: string,
+    ticketTypeId: string,
+  ): Promise<WaitlistLeaveResponse> {
+    return this.databaseService.db.transaction(async (tx) => {
+      const [cancelled] = await tx
+        .update(waitlistEntries)
+        .set({ status: 'cancelled' })
+        .where(
+          and(
+            eq(waitlistEntries.userId, userId),
+            eq(waitlistEntries.eventId, eventId),
+            eq(waitlistEntries.ticketTypeId, ticketTypeId),
+            eq(waitlistEntries.status, 'waiting'),
+          ),
+        )
+        .returning();
+
+      if (!cancelled) {
+        const [offered] = await tx
+          .select({ id: waitlistEntries.id })
+          .from(waitlistEntries)
+          .where(
+            and(
+              eq(waitlistEntries.userId, userId),
+              eq(waitlistEntries.eventId, eventId),
+              eq(waitlistEntries.ticketTypeId, ticketTypeId),
+              eq(waitlistEntries.status, 'offered'),
+            ),
+          )
+          .limit(1);
+
+        if (offered) {
+          throw new ConflictException(
+            'Cannot cancel a waitlist entry that currently has an offer',
+          );
+        }
+
+        throw new NotFoundException('Active waiting waitlist entry not found');
+      }
+
+      return {
+        id: cancelled.id,
+        eventId: cancelled.eventId,
+        ticketTypeId: cancelled.ticketTypeId,
+        quantity: cancelled.quantity,
+        status: cancelled.status,
+        queuePosition: null,
+        offerExpiresAt: cancelled.offerExpiresAt
+          ? cancelled.offerExpiresAt.toISOString()
+          : null,
+        createdAt: cancelled.createdAt.toISOString(),
+        updatedAt: cancelled.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  async listForUser(userId: string): Promise<WaitlistEntryResponse[]> {
+    const recentCutoff = new Date(
+      Date.now() - RECENT_INACTIVE_DAYS * 24 * 60 * 60 * 1000,
+    );
+
+    const rows = await this.databaseService.db.execute<WaitlistListRow>(sql`
+      WITH user_waiting_ticket_types AS (
+        SELECT DISTINCT ticket_type_id
+        FROM waitlist_entries
+        WHERE user_id = ${userId}
+          AND status = 'waiting'
+      ),
+      waiting_positions AS (
+        SELECT
+          we_pos.id,
+          ROW_NUMBER() OVER (
+            PARTITION BY we_pos.ticket_type_id
+            ORDER BY we_pos.created_at ASC, we_pos.id ASC
+          )::int AS queue_position
+        FROM waitlist_entries we_pos
+        INNER JOIN user_waiting_ticket_types uwtt
+          ON uwtt.ticket_type_id = we_pos.ticket_type_id
+        WHERE we_pos.status = 'waiting'
+      )
+      SELECT
+        we.id,
+        we.quantity,
+        we.status,
+        CASE WHEN we.status = 'waiting' THEN wp.queue_position ELSE NULL END AS queue_position,
+        we.offer_expires_at,
+        we.created_at,
+        we.updated_at,
+        e.id AS event_id,
+        e.title AS event_title,
+        e.slug AS event_slug,
+        e.cover_image_url AS event_cover_image_url,
+        e.starts_at AS event_starts_at,
+        e.ends_at AS event_ends_at,
+        e.timezone AS event_timezone,
+        e.status AS event_status,
+        tt.id AS ticket_type_id,
+        tt.name AS ticket_type_name,
+        tt.price_in_paise AS ticket_type_price_in_paise,
+        tt.status AS ticket_type_status
+      FROM waitlist_entries we
+      INNER JOIN events e ON e.id = we.event_id
+      INNER JOIN ticket_types tt ON tt.id = we.ticket_type_id
+      LEFT JOIN waiting_positions wp ON wp.id = we.id
+      WHERE we.user_id = ${userId}
+        AND (
+          we.status IN ('waiting', 'offered')
+          OR we.updated_at >= ${recentCutoff.toISOString()}::timestamptz
+        )
+      ORDER BY
+        CASE we.status
+          WHEN 'offered' THEN 0
+          WHEN 'waiting' THEN 1
+          ELSE 2
+        END ASC,
+        we.created_at DESC,
+        we.id DESC
+      LIMIT ${WAITLIST_LIST_LIMIT}
+    `);
+
+    return rows.map((row) => ({
+      id: row.id,
+      event: {
+        id: row.event_id,
+        title: row.event_title,
+        slug: row.event_slug,
+        coverImageUrl: row.event_cover_image_url,
+        startsAt: toIsoString(row.event_starts_at),
+        endsAt: toIsoString(row.event_ends_at),
+        timezone: row.event_timezone,
+        status: row.event_status,
+      },
+      ticketType: {
+        id: row.ticket_type_id,
+        name: row.ticket_type_name,
+        priceInPaise: Number(row.ticket_type_price_in_paise),
+        status: row.ticket_type_status,
+      },
+      quantity: Number(row.quantity),
+      status: row.status,
+      queuePosition:
+        row.status === 'waiting' && row.queue_position !== null
+          ? Number(row.queue_position)
+          : null,
+      offerExpiresAt: toNullableIsoString(row.offer_expires_at),
+      createdAt: toIsoString(row.created_at),
+      updatedAt: toIsoString(row.updated_at),
+    }));
+  }
+}
