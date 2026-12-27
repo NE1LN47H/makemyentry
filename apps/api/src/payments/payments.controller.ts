@@ -32,6 +32,16 @@ export class PaymentsController {
   ) {
     return this.paymentsService.createOrderForUser(user.userId, dto);
   }
+
+  @Post('orders/mock-confirm')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  confirmMockOrder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreatePaymentOrderDto,
+  ) {
+    return this.paymentsService.confirmMockOrderForUser(user.userId, dto);
+  }
 }
 
 @Controller('webhooks')

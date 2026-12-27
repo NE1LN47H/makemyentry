@@ -167,6 +167,32 @@ function CheckoutContent() {
     }
   }
 
+  async function handleSimulateMockPayment() {
+    if (!detail) return;
+    setPaying(true);
+    setError(null);
+    try {
+      await apiFetch('/payments/orders/mock-confirm', {
+        method: 'POST',
+        body: JSON.stringify({ bookingId: detail.booking.id }),
+      });
+      const updated = await apiFetch<BookingDetailResponse>(
+        `/bookings/${bookingId}`,
+      );
+      setDetail(updated);
+      setPolling(false);
+      router.push('/tickets');
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to confirm mock payment',
+      );
+    } finally {
+      setPaying(false);
+    }
+  }
+
   const safeSeconds = secondsLeft ?? 0;
   const mm = String(Math.floor(safeSeconds / 60)).padStart(2, '0');
   const ss = String(safeSeconds % 60).padStart(2, '0');
@@ -279,10 +305,24 @@ function CheckoutContent() {
             ) : (
               <div className="space-y-3">
                 {polling && (
-                  <div className="rounded-2xl bg-surface-muted p-4 text-xs text-ink-muted">
-                    {stubOrderId
-                      ? `Stub order ${stubOrderId} created. Waiting for verified Razorpay webhook confirmation...`
-                      : 'Confirming payment with server webhook...'}
+                  <div className="rounded-2xl bg-surface-muted p-4 text-xs text-ink-muted space-y-3">
+                    <p>
+                      {stubOrderId
+                        ? `Stub order ${stubOrderId} created (Mock Test Mode).`
+                        : 'Confirming payment with server webhook...'}
+                    </p>
+                    {stubOrderId && (
+                      <button
+                        type="button"
+                        disabled={paying}
+                        onClick={() => void handleSimulateMockPayment()}
+                        className="w-full rounded-full bg-obsidian text-mint hover:opacity-90 font-semibold py-2.5 px-4 text-xs transition-opacity disabled:opacity-60"
+                      >
+                        {paying
+                          ? 'Confirming Mock Payment...'
+                          : 'Simulate Mock Payment Success'}
+                      </button>
+                    )}
                   </div>
                 )}
 
