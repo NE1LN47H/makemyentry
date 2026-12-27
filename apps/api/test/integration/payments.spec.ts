@@ -124,7 +124,8 @@ describe('Payments Orders & Razorpay Webhooks (integration)', () => {
 
   it('creates order idempotently, rejects invalid signatures/amounts, and confirms booking atomically on valid webhook', async () => {
     const suffix = randomUUID().slice(0, 8);
-    const { userId: ownerId } = await registerAndLogin('pay-owner');
+    const { userId: ownerId, accessToken: ownerToken } =
+      await registerAndLogin('pay-owner');
     const { accessToken: attendeeToken } =
       await registerAndLogin('pay-attendee');
 
@@ -351,5 +352,47 @@ describe('Payments Orders & Razorpay Webhooks (integration)', () => {
       .from(bookings)
       .where(eq(bookings.id, expBookingId));
     expect(expiredBooking?.status).toBe('expired');
+
+    // Mock confirmation for stub orders in non-production
+    const mockBookingRes = await request(app.getHttpServer())
+      .post('/api/v1/bookings')
+      .set('Authorization', `Bearer ${attendeeToken}`)
+      .send({
+        eventId: event!.id,
+        items: [{ ticketTypeId: paidTier!.id, quantity: 1 }],
+      })
+      .expect(201);
+    const mockBookingId = (mockBookingRes.body.booking as { id: string }).id;
+
+    const mockOrderRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/orders')
+      .set('Authorization', `Bearer ${attendeeToken}`)
+      .send({ bookingId: mockBookingId })
+      .expect(201);
+    expect(mockOrderRes.body.keyId).toBe('rzp_test_stub');
+
+    // Different user cannot mock-confirm someone else's booking
+    await request(app.getHttpServer())
+      .post('/api/v1/payments/orders/mock-confirm')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ bookingId: mockBookingId })
+      .expect(404);
+
+    // Owner confirms mock stub order -> booking confirmed & inventory converted
+    const mockConfirmRes = await request(app.getHttpServer())
+      .post('/api/v1/payments/orders/mock-confirm')
+      .set('Authorization', `Bearer ${attendeeToken}`)
+      .send({ bookingId: mockBookingId })
+      .expect(200);
+    expect(mockConfirmRes.body).toEqual({
+      bookingId: mockBookingId,
+      status: 'confirmed',
+    });
+
+    const [mockConfirmedBooking] = await testDb.db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, mockBookingId));
+    expect(mockConfirmedBooking?.status).toBe('confirmed');
   }, 120_000);
 });

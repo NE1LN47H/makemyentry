@@ -18,6 +18,7 @@ import { TicketTypesModule } from './ticket-types/ticket-types.module.js';
 import { TicketsModule } from './tickets/tickets.module.js';
 import { UsersModule } from './users/users.module.js';
 import { VenuesModule } from './venues/venues.module.js';
+import { WaitlistModule } from './waitlist/waitlist.module.js';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { VenuesModule } from './venues/venues.module.js';
     PaymentsModule,
     TicketsModule,
     CheckInModule,
+    WaitlistModule,
   ],
   providers: [
     {
