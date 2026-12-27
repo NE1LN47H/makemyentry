@@ -37,6 +37,7 @@ export default function CheckoutScreen() {
   const [loading, setLoading] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [paying, setPaying] = useState(false);
+  const [stubOrderId, setStubOrderId] = useState<string | null>(null);
   const [orderInfo, setOrderInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,19 +80,53 @@ export default function CheckoutScreen() {
     setPaying(true);
     setError(null);
     try {
-      const order = await apiFetch<{ providerOrderId: string }>(
-        '/payments/orders',
-        {
-          method: 'POST',
-          body: JSON.stringify({ bookingId: detail.booking.id }),
-        },
-      );
-      setOrderInfo(
-        `Order ${order.providerOrderId} initialized. Complete payment to receive your QR tickets.`,
-      );
+      const order = await apiFetch<{
+        providerOrderId: string;
+        keyId?: string;
+      }>('/payments/orders', {
+        method: 'POST',
+        body: JSON.stringify({ bookingId: detail.booking.id }),
+      });
+      if (order.keyId === 'rzp_test_stub') {
+        setStubOrderId(order.providerOrderId);
+        setOrderInfo(
+          `Stub order ${order.providerOrderId} created (Mock Test Mode). Tap below to simulate payment success.`,
+        );
+      } else {
+        setOrderInfo(
+          `Order ${order.providerOrderId} initialized. Complete payment to receive your QR tickets.`,
+        );
+      }
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : 'Unable to start payment',
+      );
+    } finally {
+      setPaying(false);
+    }
+  }
+
+  async function handleSimulateMockPayment() {
+    if (!detail) return;
+    setPaying(true);
+    setError(null);
+    try {
+      await apiFetch('/payments/orders/mock-confirm', {
+        method: 'POST',
+        body: JSON.stringify({ bookingId: detail.booking.id }),
+      });
+      const updated = await apiFetch<BookingDetailResponse>(
+        `/bookings/${bookingId}`,
+      );
+      setDetail(updated);
+      setStubOrderId(null);
+      setOrderInfo(null);
+      router.replace('/(tabs)/tickets');
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to confirm mock payment',
       );
     } finally {
       setPaying(false);
@@ -231,17 +266,32 @@ export default function CheckoutScreen() {
                 </Text>
               </View>
             ) : (
-              <Pressable
-                disabled={paying}
-                onPress={() => void handleCreateOrder()}
-                style={styles.mintBtn}
-              >
-                <Text style={styles.mintBtnText}>
-                  {paying
-                    ? 'Preparing Order...'
-                    : `Pay ${formatInr(detail.booking.totalInPaise)}`}
-                </Text>
-              </Pressable>
+              <View style={{ gap: 10 }}>
+                {stubOrderId && (
+                  <Pressable
+                    disabled={paying}
+                    onPress={() => void handleSimulateMockPayment()}
+                    style={styles.mockBtn}
+                  >
+                    <Text style={styles.mockBtnText}>
+                      {paying
+                        ? 'Confirming Mock Payment...'
+                        : 'Simulate Mock Payment Success'}
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  disabled={paying}
+                  onPress={() => void handleCreateOrder()}
+                  style={styles.mintBtn}
+                >
+                  <Text style={styles.mintBtnText}>
+                    {paying
+                      ? 'Preparing Order...'
+                      : `Pay ${formatInr(detail.booking.totalInPaise)}`}
+                  </Text>
+                </Pressable>
+              </View>
             )}
           </View>
         )}
@@ -305,4 +355,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   mintBtnText: { color: '#0D1510', fontSize: 14, fontWeight: '700' },
+  mockBtn: {
+    backgroundColor: '#0D1510',
+    paddingVertical: 13,
+    borderRadius: 999,
+    alignItems: 'center',
+  },
+  mockBtnText: { color: '#4ADE80', fontSize: 14, fontWeight: '700' },
 });

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -14,7 +15,7 @@ import {
   webhookEvents,
 } from '@makemyentry/database';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { BookingExpiryService } from '../bookings/booking-expiry.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { InventoryService } from '../ticket-types/inventory.service.js';
@@ -146,6 +147,116 @@ export class PaymentsService {
       currency: createdPayment.currency,
       keyId: order.keyId,
     };
+  }
+
+  async confirmMockOrderForUser(userId: string, dto: CreatePaymentOrderDto) {
+    const nodeEnv = this.config.get<string>('NODE_ENV') ?? 'development';
+    const allowMock = this.config.get<string>('ALLOW_MOCK_PAYMENTS') === 'true';
+    if (nodeEnv === 'production' && !allowMock) {
+      throw new ForbiddenException(
+        'Mock payment confirmation is disabled in production',
+      );
+    }
+
+    let confirmedBookingId: string | null = null;
+    const result = await this.database.db.transaction(async (tx) => {
+      const lockedBookingRows = await tx.execute<{
+        id: string;
+        user_id: string;
+        status: string;
+        expires_at: Date | string | null;
+      }>(
+        sql`SELECT id, user_id, status, expires_at FROM bookings WHERE id = ${dto.bookingId} FOR UPDATE`,
+      );
+      const booking = lockedBookingRows[0];
+
+      if (!booking || booking.user_id !== userId) {
+        throw new NotFoundException('Booking not found');
+      }
+
+      if (booking.status === 'confirmed') {
+        return { bookingId: booking.id, status: 'confirmed' as const };
+      }
+
+      if (booking.status !== 'pending') {
+        throw new ConflictException(`Booking is ${booking.status}`);
+      }
+
+      if (booking.expires_at && new Date(booking.expires_at) <= new Date()) {
+        const expiredItems = await tx
+          .select({
+            ticketTypeId: bookingItems.ticketTypeId,
+            quantity: bookingItems.quantity,
+          })
+          .from(bookingItems)
+          .where(eq(bookingItems.bookingId, booking.id));
+
+        await tx
+          .update(bookings)
+          .set({ status: 'expired' })
+          .where(eq(bookings.id, booking.id));
+        await this.inventoryService.releaseReserved(tx, expiredItems);
+        throw new ConflictException('Booking reservation has expired');
+      }
+
+      const [pendingPayment] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.bookingId, booking.id),
+            eq(payments.provider, 'razorpay'),
+            eq(payments.status, 'pending'),
+          ),
+        )
+        .orderBy(desc(payments.createdAt))
+        .limit(1);
+
+      if (
+        !pendingPayment?.providerOrderId ||
+        !pendingPayment.providerOrderId.startsWith('order_stub_')
+      ) {
+        throw new BadRequestException(
+          'Mock confirmation is only available for stub test orders',
+        );
+      }
+
+      const items = await tx
+        .select({
+          ticketTypeId: bookingItems.ticketTypeId,
+          quantity: bookingItems.quantity,
+        })
+        .from(bookingItems)
+        .where(eq(bookingItems.bookingId, booking.id));
+
+      await this.inventoryService.convertReservedToSold(tx, items);
+
+      await tx
+        .update(bookings)
+        .set({ status: 'confirmed', expiresAt: null })
+        .where(eq(bookings.id, booking.id));
+
+      await tx
+        .update(payments)
+        .set({
+          status: 'succeeded',
+          providerPaymentId: `pay_stub_${randomUUID().slice(0, 12)}`,
+        })
+        .where(eq(payments.id, pendingPayment.id));
+
+      await this.ticketsService.issueTicketsForBooking(tx, booking.id);
+      confirmedBookingId = booking.id;
+
+      return { bookingId: booking.id, status: 'confirmed' as const };
+    });
+
+    if (confirmedBookingId) {
+      await this.ticketsService.sendBookingConfirmationEmail(
+        confirmedBookingId,
+      );
+    }
+
+    return result;
   }
 
   async handleRazorpayWebhook(
