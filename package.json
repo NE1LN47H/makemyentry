@@ -6,7 +6,9 @@
     "dev": "turbo dev",
     "build": "turbo build",
     "lint": "turbo lint",
-    "typecheck": "turbo typecheck"
+    "typecheck": "turbo typecheck",
+    "db:seed": "pnpm --filter api db:seed",
+    "db:seed:clean": "pnpm --filter api db:seed:clean"
   },
   "devDependencies": {
     "turbo": "^2.11.14",
