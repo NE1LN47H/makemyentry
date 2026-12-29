@@ -4,7 +4,6 @@
 
 :root {
   --bg-canvas: #eef2ee;
-  --bg-canvas-glow: rgba(74, 222, 128, 0.14);
   --bg-surface: #ffffff;
   --bg-surface-muted: #e4ebe5;
   --bg-obsidian: #0d1510;
@@ -18,7 +17,6 @@
 
 .dark {
   --bg-canvas: #0d1510;
-  --bg-canvas-glow: rgba(74, 222, 128, 0.08);
   --bg-surface: #152019;
   --bg-surface-muted: #1c2a21;
   --bg-obsidian: #090f0b;
@@ -47,11 +45,6 @@
 
 body {
   background-color: var(--bg-canvas);
-  background-image: radial-gradient(
-    circle at 0% 0%,
-    var(--bg-canvas-glow) 0%,
-    transparent 45%
-  );
   color: var(--text-primary);
   font-family: var(--font-sans);
   min-height: 100vh;
