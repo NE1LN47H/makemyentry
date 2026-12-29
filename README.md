@@ -180,6 +180,30 @@ Open Drizzle Studio when needed:
 pnpm db:studio
 ```
 
+### Demo seed data (for local testing & Playwright)
+
+MakeMyEntry includes an idempotent, opt-in demo seed script (`apps/api/src/database/seed-demo.ts`) for local development, Playwright, and UI testing. It refuses to run in `production` unless `--force` or `ALLOW_DEMO_SEED=true` is explicitly set.
+
+Seed demo data from the repository root:
+
+```cmd
+pnpm db:seed
+```
+
+Clean up only the demo seed records:
+
+```cmd
+pnpm db:seed:clean
+```
+
+**Tested demo credentials** (all pre-verified, password: `DemoPass!123`):
+
+| Role | Email | Password | Notes |
+|---|---|---|---|
+| Organizer Owner | `organizer@demo.makemyentry.in` | `DemoPass!123` | Owns approved `MakeMyEntry Demo Live` org & 3 published demo events |
+| Attendee | `attendee@demo.makemyentry.in` | `DemoPass!123` | Holds confirmed booking `MME-DEMO-0001` & valid QR ticket `MME-TKT-DEMO-0001` |
+| Attendee 2 | `alex@demo.makemyentry.in` | `DemoPass!123` | Clean attendee account for checkout / waitlist testing |
+
 **Migration rules:**
 - Never run migrations blindly after a generation error.
 - Review generated SQL before applying.
