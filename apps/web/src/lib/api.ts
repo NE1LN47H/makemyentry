@@ -63,6 +63,42 @@ export interface TicketTypeItem {
   maxPerOrder: number;
   salesStartAt: string | null;
   salesEndAt: string | null;
+  available?: number;
+  status?: 'active' | 'paused' | 'sold_out';
+}
+
+export type WaitlistStatus =
+  | 'waiting'
+  | 'offered'
+  | 'claimed'
+  | 'expired'
+  | 'cancelled';
+
+export interface WaitlistEntry {
+  id: string;
+  event: {
+    id: string;
+    title: string;
+    slug: string;
+    coverImageUrl: string | null;
+    startsAt: string;
+    endsAt: string;
+    timezone: string;
+    status: string;
+  };
+  ticketType: {
+    id: string;
+    name: string;
+    priceInPaise: number;
+    status: string;
+  };
+  quantity: number;
+  status: WaitlistStatus;
+  queuePosition: number | null;
+  offerExpiresAt: string | null;
+  offeredBookingId: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface BookingSummary {
