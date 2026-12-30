@@ -14,12 +14,13 @@ import {
   payments,
   webhookEvents,
 } from '@makemyentry/database';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { BookingExpiryService } from '../bookings/booking-expiry.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { InventoryService } from '../ticket-types/inventory.service.js';
 import { TicketsService } from '../tickets/tickets.service.js';
+import { WaitlistService } from '../waitlist/waitlist.service.js';
 import type { CreatePaymentOrderDto } from './dto/create-payment-order.dto.js';
 import {
   PAYMENT_GATEWAY,
@@ -51,6 +52,7 @@ export class PaymentsService {
     private readonly bookingExpiryService: BookingExpiryService,
     private readonly inventoryService: InventoryService,
     private readonly ticketsService: TicketsService,
+    private readonly waitlistService: WaitlistService,
   ) {}
 
   async createOrderForUser(userId: string, dto: CreatePaymentOrderDto) {
@@ -183,19 +185,33 @@ export class PaymentsService {
       }
 
       if (booking.expires_at && new Date(booking.expires_at) <= new Date()) {
+        const now = new Date();
         const expiredItems = await tx
           .select({
             ticketTypeId: bookingItems.ticketTypeId,
             quantity: bookingItems.quantity,
           })
           .from(bookingItems)
-          .where(eq(bookingItems.bookingId, booking.id));
+          .where(eq(bookingItems.bookingId, booking.id))
+          .orderBy(asc(bookingItems.ticketTypeId));
 
         await tx
           .update(bookings)
           .set({ status: 'expired' })
           .where(eq(bookings.id, booking.id));
-        await this.inventoryService.releaseReserved(tx, expiredItems);
+        await this.waitlistService.markStatusForOfferedBooking(
+          tx,
+          booking.id,
+          'expired',
+        );
+        for (const item of expiredItems) {
+          await this.waitlistService.allocateFromRelease(
+            tx,
+            item.ticketTypeId,
+            item.quantity,
+            { now, source: 'reserved' },
+          );
+        }
         throw new ConflictException('Booking reservation has expired');
       }
 
@@ -244,6 +260,7 @@ export class PaymentsService {
         })
         .where(eq(payments.id, pendingPayment.id));
 
+      await this.waitlistService.markClaimedForBooking(tx, booking.id);
       await this.ticketsService.issueTicketsForBooking(tx, booking.id);
       confirmedBookingId = booking.id;
 
@@ -380,20 +397,34 @@ export class PaymentsService {
           lockedBooking.expires_at &&
           new Date(lockedBooking.expires_at) <= new Date()
         ) {
+          const now = new Date();
           const expiredItems = await tx
             .select({
               ticketTypeId: bookingItems.ticketTypeId,
               quantity: bookingItems.quantity,
             })
             .from(bookingItems)
-            .where(eq(bookingItems.bookingId, lockedBooking.id));
+            .where(eq(bookingItems.bookingId, lockedBooking.id))
+            .orderBy(asc(bookingItems.ticketTypeId));
 
           await tx
             .update(bookings)
             .set({ status: 'expired' })
             .where(eq(bookings.id, lockedBooking.id));
 
-          await this.inventoryService.releaseReserved(tx, expiredItems);
+          await this.waitlistService.markStatusForOfferedBooking(
+            tx,
+            lockedBooking.id,
+            'expired',
+          );
+          for (const item of expiredItems) {
+            await this.waitlistService.allocateFromRelease(
+              tx,
+              item.ticketTypeId,
+              item.quantity,
+              { now, source: 'reserved' },
+            );
+          }
 
           await tx
             .update(payments)
@@ -462,6 +493,7 @@ export class PaymentsService {
           })
           .where(eq(payments.id, payment.id));
 
+        await this.waitlistService.markClaimedForBooking(tx, lockedBooking.id);
         await this.ticketsService.issueTicketsForBooking(tx, lockedBooking.id);
         confirmedBookingId = lockedBooking.id;
 
