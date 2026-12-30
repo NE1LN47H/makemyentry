@@ -13,6 +13,7 @@ import {
 } from '@makemyentry/database';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
+import { WaitlistNotificationService } from './waitlist-notification.service.js';
 import {
   type AllocatedWaitlistOffer,
   WaitlistService,
@@ -57,6 +58,7 @@ export class WaitlistExpiryService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly waitlistService: WaitlistService,
+    private readonly waitlistNotificationService: WaitlistNotificationService,
   ) {}
 
   onModuleInit(): void {
@@ -114,7 +116,7 @@ export class WaitlistExpiryService implements OnModuleInit, OnModuleDestroy {
     entryId: string,
     now = new Date(),
   ): Promise<ExpireOfferResult> {
-    return this.databaseService.db.transaction(async (tx) => {
+    const result = await this.databaseService.db.transaction(async (tx) => {
       // Non-locking peek to discover offeredBookingId so locks are acquired in
       // canonical order (bookings -> waitlist_entries -> ticket_types).
       const [peek] = await tx
@@ -254,6 +256,17 @@ export class WaitlistExpiryService implements OnModuleInit, OnModuleDestroy {
         returnedToPublic,
       };
     });
+
+    if (result.expired && result.expiredOffer) {
+      await this.waitlistNotificationService.dispatchExpiryNotifications([
+        result.expiredOffer,
+      ]);
+      await this.waitlistNotificationService.dispatchOfferNotifications(
+        result.allocatedOffers,
+      );
+    }
+
+    return result;
   }
 
   /**

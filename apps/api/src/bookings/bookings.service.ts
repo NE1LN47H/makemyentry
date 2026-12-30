@@ -19,7 +19,11 @@ import { hashOpaqueToken } from '../auth/auth.constants.js';
 import { DatabaseService } from '../database/database.service.js';
 import { InventoryService } from '../ticket-types/inventory.service.js';
 import { TicketsService } from '../tickets/tickets.service.js';
-import { WaitlistService } from '../waitlist/waitlist.service.js';
+import { WaitlistNotificationService } from '../waitlist/waitlist-notification.service.js';
+import {
+  type AllocatedWaitlistOffer,
+  WaitlistService,
+} from '../waitlist/waitlist.service.js';
 import type { CreateBookingDto } from './dto/create-booking.dto.js';
 
 const RESERVATION_HOLD_MS = 15 * 60 * 1000;
@@ -37,6 +41,7 @@ export class BookingsService {
     private readonly inventoryService: InventoryService,
     private readonly ticketsService: TicketsService,
     private readonly waitlistService: WaitlistService,
+    private readonly waitlistNotificationService: WaitlistNotificationService,
   ) {}
 
   async create(userId: string, dto: CreateBookingDto) {
@@ -216,7 +221,8 @@ export class BookingsService {
   async cancelForUser(userId: string, bookingId: string) {
     const now = new Date();
 
-    return this.databaseService.db.transaction(async (tx) => {
+    const { cancelled, allocatedOffers } =
+      await this.databaseService.db.transaction(async (tx) => {
       const lockedRows = await tx.execute<{
         id: string;
         user_id: string;
@@ -304,16 +310,26 @@ export class BookingsService {
         .where(eq(bookingItems.bookingId, locked.id))
         .orderBy(asc(bookingItems.ticketTypeId));
 
+      const offers: AllocatedWaitlistOffer[] = [];
       for (const item of items) {
-        await this.waitlistService.allocateFromRelease(
+        const allocation = await this.waitlistService.allocateFromRelease(
           tx,
           item.ticketTypeId,
           item.quantity,
           { now, source },
         );
+        offers.push(...allocation.allocatedOffers);
       }
 
-      return cancelled;
+      return { cancelled, allocatedOffers: offers };
     });
+
+    if (allocatedOffers.length > 0) {
+      await this.waitlistNotificationService.dispatchOfferNotifications(
+        allocatedOffers,
+      );
+    }
+
+    return cancelled;
   }
 }
