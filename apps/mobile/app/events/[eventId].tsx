@@ -16,13 +16,74 @@ import { useAuth } from '../../src/context/AuthContext';
 import {
   ApiError,
   apiFetch,
+  formatCountdownMmSs,
   formatEventDate,
   formatEventTime,
   formatInr,
+  getSecondsRemaining,
   type PublicEvent,
   type TicketTypeItem,
+  type WaitlistEntry,
 } from '../../src/lib/api';
 import { useTheme } from '../../src/theme/tokens';
+
+function MobileOfferBanner({
+  entry,
+  onClaim,
+  onExpire,
+}: {
+  entry: WaitlistEntry;
+  onClaim: (bookingId: string) => void;
+  onExpire: () => void;
+}) {
+  const { colors } = useTheme();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!entry.offerExpiresAt) return;
+    const id = setInterval(() => {
+      const tick = Date.now();
+      setNowMs(tick);
+      if (getSecondsRemaining(entry.offerExpiresAt, tick) === 0) {
+        onExpire();
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [entry.offerExpiresAt, onExpire]);
+
+  const secondsLeft = getSecondsRemaining(entry.offerExpiresAt, nowMs);
+  const expired = Boolean(entry.offerExpiresAt) && secondsLeft === 0;
+
+  if (expired || !entry.offeredBookingId) {
+    return (
+      <View
+        style={[
+          styles.alert,
+          { backgroundColor: colors.warningBg, marginTop: 10 },
+        ]}
+      >
+        <Text style={{ color: colors.warningText, fontSize: 12 }}>
+          Your waitlist offer expired. Refreshing status...
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.offerBanner, { borderColor: colors.mint }]}>
+      <Text style={styles.offerBannerText}>
+        Ticket Available — Claim in {formatCountdownMmSs(secondsLeft)} (
+        {entry.quantity} {entry.quantity === 1 ? 'ticket' : 'tickets'})
+      </Text>
+      <Pressable
+        onPress={() => onClaim(entry.offeredBookingId!)}
+        style={styles.offerClaimBtn}
+      >
+        <Text style={styles.mintBtnText}>Claim &amp; Pay</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 export default function EventDetailScreen() {
   const { eventId } = useLocalSearchParams<{ eventId: string }>();
@@ -37,8 +98,43 @@ export default function EventDetailScreen() {
   const [accessCode, setAccessCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [waitlistQty, setWaitlistQty] = useState<Record<string, number>>({});
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([]);
+  const [waitlistBusyId, setWaitlistBusyId] = useState<string | null>(null);
+  const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
   const [selectedTierId, setSelectedTierId] = useState<string | null>(null);
   const [reserving, setReserving] = useState(false);
+
+  const loadWaitlist = useCallback(async () => {
+    if (!user) {
+      setWaitlistEntries([]);
+      return;
+    }
+    try {
+      const data = await apiFetch<{ entries: WaitlistEntry[] }>('/waitlist/me');
+      setWaitlistEntries(data.entries ?? []);
+    } catch {
+      // keep event detail usable if waitlist fetch fails
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void loadWaitlist();
+  }, [loadWaitlist]);
+
+  const activeWaitlistByTier = useMemo(() => {
+    const map = new Map<string, WaitlistEntry>();
+    if (!user) return map;
+    for (const entry of waitlistEntries) {
+      if (
+        entry.event.id === eventId &&
+        (entry.status === 'waiting' || entry.status === 'offered')
+      ) {
+        map.set(entry.ticketType.id, entry);
+      }
+    }
+    return map;
+  }, [user, waitlistEntries, eventId]);
 
   const loadEvent = useCallback(
     async (code?: string) => {
@@ -108,6 +204,79 @@ export default function EventDetailScreen() {
       }
       return { ...prev, [tier.id]: next };
     });
+  }
+
+  function adjustWaitlistQty(tier: TicketTypeItem, delta: number) {
+    const minOrder = Math.max(1, tier.minPerOrder || 1);
+    const maxOrder = Math.max(minOrder, tier.maxPerOrder || 4);
+    setWaitlistQty((prev) => {
+      const current = prev[tier.id] ?? minOrder;
+      const next = Math.max(minOrder, Math.min(maxOrder, current + delta));
+      return { ...prev, [tier.id]: next };
+    });
+  }
+
+  async function handleJoinWaitlist(tier: TicketTypeItem) {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (!event) return;
+    const minOrder = Math.max(1, tier.minPerOrder || 1);
+    const qty = waitlistQty[tier.id] ?? minOrder;
+    setWaitlistBusyId(tier.id);
+    setError(null);
+    setWaitlistMessage(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (accessCode.trim()) {
+        headers['x-event-access-code'] = accessCode.trim();
+      }
+      const res = await apiFetch<{ entry: WaitlistEntry }>(
+        `/events/${event.id}/ticket-types/${tier.id}/waitlist`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            quantity: qty,
+            ...(accessCode.trim() ? { accessCode: accessCode.trim() } : {}),
+          }),
+        },
+      );
+      setWaitlistEntries((prev) => [
+        res.entry,
+        ...prev.filter((e) => e.id !== res.entry.id),
+      ]);
+      setWaitlistMessage(
+        `Joined waitlist for ${tier.name} (Position #${res.entry.queuePosition ?? 1}).`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to join waitlist',
+      );
+    } finally {
+      setWaitlistBusyId(null);
+    }
+  }
+
+  async function handleLeaveWaitlist(tier: TicketTypeItem) {
+    if (!event) return;
+    setWaitlistBusyId(tier.id);
+    setError(null);
+    setWaitlistMessage(null);
+    try {
+      await apiFetch(`/events/${event.id}/ticket-types/${tier.id}/waitlist`, {
+        method: 'DELETE',
+      });
+      await loadWaitlist();
+      setWaitlistMessage(`Removed from waitlist for ${tier.name}.`);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to leave waitlist',
+      );
+    } finally {
+      setWaitlistBusyId(null);
+    }
   }
 
   async function handleReserve() {
@@ -268,13 +437,52 @@ export default function EventDetailScreen() {
               </View>
             )}
 
+            {waitlistMessage && (
+              <View
+                style={[
+                  styles.alert,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: colors.mint,
+                  },
+                ]}
+              >
+                <Text style={{ color: colors.ink, fontSize: 13 }}>
+                  {waitlistMessage}
+                </Text>
+              </View>
+            )}
+
             {tiers.map((tier) => {
-              const remaining = Math.max(
-                0,
-                tier.quantity - tier.quantityReserved - tier.quantitySold,
-              );
+              const remaining =
+                typeof tier.available === 'number'
+                  ? Math.max(0, tier.available)
+                  : Math.max(
+                      0,
+                      tier.quantity - tier.quantityReserved - tier.quantitySold,
+                    );
               const qty = quantities[tier.id] ?? 0;
               const isSelected = selectedTierId === tier.id || qty > 0;
+              const nowMs = Date.now();
+              const eventUpcoming = new Date(event.startsAt).getTime() > nowMs;
+              const salesEnded =
+                Boolean(tier.salesEndAt) &&
+                new Date(tier.salesEndAt!).getTime() <= nowMs;
+              const salesNotStarted =
+                Boolean(tier.salesStartAt) &&
+                new Date(tier.salesStartAt!).getTime() > nowMs;
+              const canWaitlist =
+                remaining === 0 &&
+                eventUpcoming &&
+                tier.status !== 'paused' &&
+                !salesEnded &&
+                !salesNotStarted;
+              const waitlistEntry = activeWaitlistByTier.get(tier.id);
+              const minWl = Math.max(1, tier.minPerOrder || 1);
+              const maxWl = Math.max(minWl, tier.maxPerOrder || 4);
+              const desiredWlQty = waitlistQty[tier.id] ?? minWl;
+              const isBusy = waitlistBusyId === tier.id;
 
               return (
                 <Pressable
@@ -296,44 +504,167 @@ export default function EventDetailScreen() {
                     },
                   ]}
                 >
-                  <View style={{ flex: 1, paddingRight: 12 }}>
-                    <Text
-                      style={[
-                        styles.tierName,
-                        { color: isSelected ? '#FFFFFF' : colors.ink },
-                      ]}
-                    >
-                      {tier.name}
-                    </Text>
-                    <Text
-                      style={{
-                        color: isSelected ? '#4ADE80' : colors.inkMuted,
-                        fontSize: 12,
-                        marginTop: 2,
-                      }}
-                    >
-                      {remaining} / {tier.quantity} available
-                    </Text>
+                  <View style={styles.tierTopRow}>
+                    <View style={{ flex: 1, paddingRight: 12 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.tierName,
+                            { color: isSelected ? '#FFFFFF' : colors.ink },
+                          ]}
+                        >
+                          {tier.name}
+                        </Text>
+                        {remaining === 0 && (
+                          <View
+                            style={[
+                              styles.soldOutBadge,
+                              {
+                                backgroundColor: isSelected
+                                  ? 'rgba(255,255,255,0.16)'
+                                  : colors.warningBg,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.soldOutText,
+                                {
+                                  color: isSelected
+                                    ? '#FFFFFF'
+                                    : colors.warningText,
+                                },
+                              ]}
+                            >
+                              SOLD OUT
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text
+                        style={{
+                          color: isSelected ? '#4ADE80' : colors.inkMuted,
+                          fontSize: 12,
+                          marginTop: 2,
+                        }}
+                      >
+                        {remaining} / {tier.quantity} available
+                      </Text>
+                    </View>
+
+                    <View style={{ alignItems: 'flex-end', gap: 8 }}>
+                      <Text
+                        style={[
+                          styles.tierPrice,
+                          { color: isSelected ? '#FFFFFF' : colors.ink },
+                        ]}
+                      >
+                        {formatInr(tier.priceInPaise)}
+                      </Text>
+                      {remaining > 0 && (
+                        <View style={styles.stepper}>
+                          <Pressable
+                            disabled={qty === 0}
+                            onPress={() => adjustQty(tier, -1)}
+                            style={[
+                              styles.stepBtn,
+                              {
+                                borderColor: isSelected
+                                  ? 'rgba(255,255,255,0.25)'
+                                  : colors.line,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: isSelected ? '#FFFFFF' : colors.ink,
+                                fontWeight: '700',
+                              }}
+                            >
+                              −
+                            </Text>
+                          </Pressable>
+                          <Text
+                            style={{
+                              color: isSelected ? '#FFFFFF' : colors.ink,
+                              fontWeight: '700',
+                              width: 22,
+                              textAlign: 'center',
+                            }}
+                          >
+                            {qty}
+                          </Text>
+                          <Pressable
+                            onPress={() => adjustQty(tier, 1)}
+                            style={[
+                              styles.stepBtn,
+                              {
+                                backgroundColor: isSelected
+                                  ? '#4ADE80'
+                                  : colors.ink,
+                                borderWidth: 0,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={{
+                                color: isSelected ? '#0D1510' : colors.canvas,
+                                fontWeight: '700',
+                              }}
+                            >
+                              +
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
                   </View>
 
-                  <View style={{ alignItems: 'flex-end', gap: 8 }}>
-                    <Text
+                  {waitlistEntry?.status === 'offered' ? (
+                    <MobileOfferBanner
+                      entry={waitlistEntry}
+                      onClaim={(bookingId) =>
+                        router.push(`/checkout/${bookingId}`)
+                      }
+                      onExpire={() => void loadWaitlist()}
+                    />
+                  ) : waitlistEntry?.status === 'waiting' ? (
+                    <View
                       style={[
-                        styles.tierPrice,
-                        { color: isSelected ? '#FFFFFF' : colors.ink },
+                        styles.waitlistRow,
+                        {
+                          borderTopColor: isSelected
+                            ? 'rgba(255,255,255,0.16)'
+                            : colors.line,
+                        },
                       ]}
                     >
-                      {formatInr(tier.priceInPaise)}
-                    </Text>
-                    <View style={styles.stepper}>
+                      <Text
+                        style={{
+                          color: isSelected ? '#FFFFFF' : colors.ink,
+                          fontSize: 12,
+                          fontWeight: '700',
+                        }}
+                      >
+                        Waitlist #{waitlistEntry.queuePosition ?? '—'} ·{' '}
+                        {waitlistEntry.quantity}{' '}
+                        {waitlistEntry.quantity === 1 ? 'ticket' : 'tickets'}
+                      </Text>
                       <Pressable
-                        disabled={qty === 0}
-                        onPress={() => adjustQty(tier, -1)}
+                        disabled={isBusy}
+                        onPress={() => void handleLeaveWaitlist(tier)}
                         style={[
-                          styles.stepBtn,
+                          styles.outlineBtn,
                           {
                             borderColor: isSelected
-                              ? 'rgba(255,255,255,0.25)'
+                              ? 'rgba(255,255,255,0.3)'
                               : colors.line,
                           },
                         ]}
@@ -341,46 +672,114 @@ export default function EventDetailScreen() {
                         <Text
                           style={{
                             color: isSelected ? '#FFFFFF' : colors.ink,
+                            fontSize: 12,
                             fontWeight: '700',
                           }}
                         >
-                          −
-                        </Text>
-                      </Pressable>
-                      <Text
-                        style={{
-                          color: isSelected ? '#FFFFFF' : colors.ink,
-                          fontWeight: '700',
-                          width: 22,
-                          textAlign: 'center',
-                        }}
-                      >
-                        {qty}
-                      </Text>
-                      <Pressable
-                        disabled={remaining === 0}
-                        onPress={() => adjustQty(tier, 1)}
-                        style={[
-                          styles.stepBtn,
-                          {
-                            backgroundColor: isSelected
-                              ? '#4ADE80'
-                              : colors.ink,
-                            borderWidth: 0,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            color: isSelected ? '#0D1510' : colors.canvas,
-                            fontWeight: '700',
-                          }}
-                        >
-                          +
+                          {isBusy ? 'Leaving...' : 'Leave Waitlist'}
                         </Text>
                       </Pressable>
                     </View>
-                  </View>
+                  ) : canWaitlist ? (
+                    <View
+                      style={[
+                        styles.waitlistRow,
+                        {
+                          borderTopColor: isSelected
+                            ? 'rgba(255,255,255,0.16)'
+                            : colors.line,
+                        },
+                      ]}
+                    >
+                      {user ? (
+                        <>
+                          <View style={styles.stepper}>
+                            <Text
+                              style={{
+                                color: isSelected
+                                  ? 'rgba(255,255,255,0.75)'
+                                  : colors.inkMuted,
+                                fontSize: 12,
+                                marginRight: 4,
+                              }}
+                            >
+                              Qty
+                            </Text>
+                            <Pressable
+                              disabled={desiredWlQty <= minWl}
+                              onPress={() => adjustWaitlistQty(tier, -1)}
+                              style={[
+                                styles.stepBtn,
+                                {
+                                  borderColor: isSelected
+                                    ? 'rgba(255,255,255,0.25)'
+                                    : colors.line,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: isSelected ? '#FFFFFF' : colors.ink,
+                                  fontWeight: '700',
+                                }}
+                              >
+                                −
+                              </Text>
+                            </Pressable>
+                            <Text
+                              style={{
+                                color: isSelected ? '#FFFFFF' : colors.ink,
+                                fontWeight: '700',
+                                width: 22,
+                                textAlign: 'center',
+                              }}
+                            >
+                              {desiredWlQty}
+                            </Text>
+                            <Pressable
+                              disabled={desiredWlQty >= maxWl}
+                              onPress={() => adjustWaitlistQty(tier, 1)}
+                              style={[
+                                styles.stepBtn,
+                                {
+                                  borderColor: isSelected
+                                    ? 'rgba(255,255,255,0.25)'
+                                    : colors.line,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: isSelected ? '#FFFFFF' : colors.ink,
+                                  fontWeight: '700',
+                                }}
+                              >
+                                +
+                              </Text>
+                            </Pressable>
+                          </View>
+                          <Pressable
+                            disabled={isBusy}
+                            onPress={() => void handleJoinWaitlist(tier)}
+                            style={styles.mintBtnSm}
+                          >
+                            <Text style={styles.mintBtnText}>
+                              {isBusy ? 'Joining...' : 'Join Waitlist'}
+                            </Text>
+                          </Pressable>
+                        </>
+                      ) : (
+                        <Pressable
+                          onPress={() => router.push('/login')}
+                          style={styles.mintBtnSm}
+                        >
+                          <Text style={styles.mintBtnText}>
+                            Sign in to Join Waitlist
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -455,9 +854,55 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     borderWidth: 1,
     padding: 16,
+  },
+  tierTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  soldOutBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  soldOutText: { fontSize: 10, fontWeight: '800' },
+  waitlistRow: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  outlineBtn: {
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  mintBtnSm: {
+    backgroundColor: '#4ADE80',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    alignItems: 'center',
+  },
+  offerBanner: {
+    marginTop: 12,
+    backgroundColor: '#090F0B',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 12,
+    gap: 10,
+  },
+  offerBannerText: { color: '#4ADE80', fontSize: 12, fontWeight: '700' },
+  offerClaimBtn: {
+    backgroundColor: '#4ADE80',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+    alignSelf: 'flex-start',
   },
   tierName: { fontSize: 16, fontWeight: '700' },
   tierPrice: { fontSize: 18, fontWeight: '800' },

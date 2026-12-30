@@ -82,6 +82,61 @@ export interface TicketTypeItem {
   quantitySold: number;
   minPerOrder: number;
   maxPerOrder: number;
+  salesStartAt?: string | null;
+  salesEndAt?: string | null;
+  available?: number;
+  status?: 'active' | 'paused' | 'sold_out';
+}
+
+export type WaitlistStatus =
+  | 'waiting'
+  | 'offered'
+  | 'claimed'
+  | 'expired'
+  | 'cancelled';
+
+export interface WaitlistEntry {
+  id: string;
+  event: {
+    id: string;
+    title: string;
+    slug: string;
+    coverImageUrl: string | null;
+    startsAt: string;
+    endsAt: string;
+    timezone: string;
+    status: string;
+  };
+  ticketType: {
+    id: string;
+    name: string;
+    priceInPaise: number;
+    status: string;
+  };
+  quantity: number;
+  status: WaitlistStatus;
+  queuePosition: number | null;
+  offerExpiresAt: string | null;
+  offeredBookingId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function getSecondsRemaining(
+  expiresAtIso: string | null,
+  nowMs: number,
+): number {
+  if (!expiresAtIso) return 0;
+  const target = new Date(expiresAtIso).getTime();
+  if (!Number.isFinite(target)) return 0;
+  return Math.max(0, Math.floor((target - nowMs) / 1000));
+}
+
+export function formatCountdownMmSs(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mm = String(Math.floor(safe / 60)).padStart(2, '0');
+  const ss = String(safe % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
 }
 
 export interface BookingSummary {
