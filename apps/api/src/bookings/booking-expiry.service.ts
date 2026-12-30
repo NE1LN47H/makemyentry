@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { bookingItems, bookings } from '@makemyentry/database';
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
 import { WaitlistService } from '../waitlist/waitlist.service.js';
 
@@ -37,6 +37,15 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
 
   async releaseExpiredBooking(bookingId: string, now = new Date()): Promise<boolean> {
     return this.databaseService.db.transaction(async (tx) => {
+      // Non-blocking lock prevents concurrent BookingExpiryService and
+      // WaitlistExpiryService workers from blocking or double-releasing.
+      const lockedRows = await tx.execute<{ id: string }>(
+        sql`SELECT id FROM bookings WHERE id = ${bookingId} AND status = 'pending' AND expires_at <= ${now} FOR UPDATE SKIP LOCKED`,
+      );
+      if (lockedRows.length === 0) {
+        return false;
+      }
+
       const [expired] = await tx
         .update(bookings)
         .set({ status: 'expired' })
