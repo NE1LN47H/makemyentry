@@ -10,6 +10,7 @@ import {
   bookings,
   events,
   organizers,
+  pushTokens,
   ticketTypes,
   waitlistEntries,
 } from '@makemyentry/database';
@@ -128,7 +129,37 @@ interface WaitlistListRow extends Record<string, unknown> {
   ticket_type_status: string;
 }
 
+export interface WaitlistNotificationItem {
+  id: string;
+  type: 'waitlist_offered' | 'waitlist_expired';
+  entryId: string;
+  eventId: string;
+  eventTitle: string;
+  eventTimezone: string;
+  ticketTypeId: string;
+  ticketTypeName: string;
+  quantity: number;
+  bookingId: string | null;
+  checkoutPath: string | null;
+  offerExpiresAt: string | null;
+  createdAt: string;
+}
+
+export interface ExpiredOfferMeta {
+  waitlistEntryId: string;
+  userId: string;
+  eventId: string;
+  eventTitle: string;
+  eventTimezone: string;
+  ticketTypeId: string;
+  ticketTypeName: string;
+  quantity: number;
+  bookingId: string | null;
+  expiredAt: Date;
+}
+
 const RECENT_INACTIVE_DAYS = 30;
+const RECENT_NOTIFICATION_DAYS = 7;
 const WAITLIST_LIST_LIMIT = 50;
 const ALLOWED_WAITLIST_TICKET_STATUSES = new Set(['active', 'sold_out']);
 
@@ -721,17 +752,20 @@ export class WaitlistService {
   /**
    * Transitions an offered waitlist entry linked to `bookingId` to `cancelled`
    * or `expired` when the associated pending offer booking is cancelled/expired.
+   * Returns metadata when transitioning to `expired` so callers can dispatch
+   * post-commit expiry notifications.
    */
   async markStatusForOfferedBooking(
     tx: DbTransaction,
     bookingId: string,
     status: 'cancelled' | 'expired',
-  ): Promise<boolean> {
+    now = new Date(),
+  ): Promise<ExpiredOfferMeta | null> {
     const [updated] = await tx
       .update(waitlistEntries)
       .set({
         status,
-        offerExpiresAt: null,
+        ...(status === 'cancelled' ? { offerExpiresAt: null } : {}),
       })
       .where(
         and(
@@ -739,8 +773,158 @@ export class WaitlistService {
           eq(waitlistEntries.status, 'offered'),
         ),
       )
-      .returning({ id: waitlistEntries.id });
+      .returning();
 
-    return Boolean(updated);
+    if (!updated) {
+      return null;
+    }
+
+    if (status !== 'expired') {
+      return null;
+    }
+
+    const [meta] = await tx
+      .select({
+        eventTitle: events.title,
+        eventTimezone: events.timezone,
+        ticketTypeName: ticketTypes.name,
+      })
+      .from(events)
+      .innerJoin(ticketTypes, eq(ticketTypes.id, updated.ticketTypeId))
+      .where(eq(events.id, updated.eventId))
+      .limit(1);
+
+    return {
+      waitlistEntryId: updated.id,
+      userId: updated.userId,
+      eventId: updated.eventId,
+      eventTitle: meta?.eventTitle ?? 'Event',
+      eventTimezone: meta?.eventTimezone ?? 'Asia/Kolkata',
+      ticketTypeId: updated.ticketTypeId,
+      ticketTypeName: meta?.ticketTypeName ?? 'Ticket',
+      quantity: updated.quantity,
+      bookingId: updated.offeredBookingId ?? bookingId,
+      expiredAt: now,
+    };
+  }
+
+  /**
+   * Returns actionable in-app waitlist notifications (active offers and
+   * recently expired offers) for polling by mobile and web clients.
+   */
+  async listNotificationsForUser(
+    userId: string,
+  ): Promise<WaitlistNotificationItem[]> {
+    const cutoff = new Date(
+      Date.now() - RECENT_NOTIFICATION_DAYS * 24 * 60 * 60 * 1000,
+    );
+
+    const rows = await this.databaseService.db.execute<{
+      id: string;
+      status: 'offered' | 'expired';
+      event_id: string;
+      event_title: string;
+      event_timezone: string;
+      ticket_type_id: string;
+      ticket_type_name: string;
+      quantity: number;
+      offered_booking_id: string | null;
+      offer_expires_at: Date | string | null;
+      updated_at: Date | string;
+    }>(sql`
+      SELECT
+        we.id,
+        we.status,
+        we.event_id,
+        e.title AS event_title,
+        e.timezone AS event_timezone,
+        we.ticket_type_id,
+        tt.name AS ticket_type_name,
+        we.quantity,
+        we.offered_booking_id,
+        we.offer_expires_at,
+        we.updated_at
+      FROM waitlist_entries we
+      INNER JOIN events e ON e.id = we.event_id
+      INNER JOIN ticket_types tt ON tt.id = we.ticket_type_id
+      WHERE we.user_id = ${userId}
+        AND (
+          we.status = 'offered'
+          OR (we.status = 'expired' AND we.updated_at >= ${cutoff.toISOString()}::timestamptz)
+        )
+      ORDER BY
+        CASE we.status WHEN 'offered' THEN 0 ELSE 1 END ASC,
+        we.updated_at DESC
+      LIMIT ${WAITLIST_LIST_LIMIT}
+    `);
+
+    return rows.map((row) => {
+      const bookingId = row.offered_booking_id ?? null;
+      return {
+        id: `waitlist_${row.status}_${row.id}`,
+        type:
+          row.status === 'offered' ? 'waitlist_offered' : 'waitlist_expired',
+        entryId: row.id,
+        eventId: row.event_id,
+        eventTitle: row.event_title,
+        eventTimezone: row.event_timezone,
+        ticketTypeId: row.ticket_type_id,
+        ticketTypeName: row.ticket_type_name,
+        quantity: Number(row.quantity),
+        bookingId,
+        checkoutPath:
+          row.status === 'offered' && bookingId
+            ? `/checkout/${bookingId}`
+            : null,
+        offerExpiresAt: toNullableIsoString(row.offer_expires_at),
+        createdAt: toIsoString(row.updated_at),
+      };
+    });
+  }
+
+  async registerPushToken(
+    userId: string,
+    expoPushToken: string,
+    platform: 'expo' | 'ios' | 'android' = 'expo',
+  ): Promise<{ id: string; expoPushToken: string; platform: string }> {
+    const [saved] = await this.databaseService.db
+      .insert(pushTokens)
+      .values({
+        userId,
+        expoPushToken,
+        platform,
+      })
+      .onConflictDoUpdate({
+        target: pushTokens.expoPushToken,
+        set: {
+          userId,
+          platform,
+          updatedAt: new Date(),
+        },
+      })
+      .returning({
+        id: pushTokens.id,
+        expoPushToken: pushTokens.expoPushToken,
+        platform: pushTokens.platform,
+      });
+
+    return saved;
+  }
+
+  async removePushToken(
+    userId: string,
+    expoPushToken: string,
+  ): Promise<{ removed: boolean }> {
+    const deleted = await this.databaseService.db
+      .delete(pushTokens)
+      .where(
+        and(
+          eq(pushTokens.userId, userId),
+          eq(pushTokens.expoPushToken, expoPushToken),
+        ),
+      )
+      .returning({ id: pushTokens.id });
+
+    return { removed: deleted.length > 0 };
   }
 }

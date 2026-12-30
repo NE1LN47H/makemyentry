@@ -20,7 +20,12 @@ import { BookingExpiryService } from '../bookings/booking-expiry.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { InventoryService } from '../ticket-types/inventory.service.js';
 import { TicketsService } from '../tickets/tickets.service.js';
-import { WaitlistService } from '../waitlist/waitlist.service.js';
+import { WaitlistNotificationService } from '../waitlist/waitlist-notification.service.js';
+import {
+  type AllocatedWaitlistOffer,
+  type ExpiredOfferMeta,
+  WaitlistService,
+} from '../waitlist/waitlist.service.js';
 import type { CreatePaymentOrderDto } from './dto/create-payment-order.dto.js';
 import {
   PAYMENT_GATEWAY,
@@ -53,6 +58,7 @@ export class PaymentsService {
     private readonly inventoryService: InventoryService,
     private readonly ticketsService: TicketsService,
     private readonly waitlistService: WaitlistService,
+    private readonly waitlistNotificationService: WaitlistNotificationService,
   ) {}
 
   async createOrderForUser(userId: string, dto: CreatePaymentOrderDto) {
@@ -161,6 +167,8 @@ export class PaymentsService {
     }
 
     let confirmedBookingId: string | null = null;
+    let expiredOfferMeta: ExpiredOfferMeta | null = null;
+    let allocatedOffers: AllocatedWaitlistOffer[] = [];
     const result = await this.database.db.transaction(async (tx) => {
       const lockedBookingRows = await tx.execute<{
         id: string;
@@ -199,20 +207,25 @@ export class PaymentsService {
           .update(bookings)
           .set({ status: 'expired' })
           .where(eq(bookings.id, booking.id));
-        await this.waitlistService.markStatusForOfferedBooking(
-          tx,
-          booking.id,
-          'expired',
-        );
+        expiredOfferMeta =
+          await this.waitlistService.markStatusForOfferedBooking(
+            tx,
+            booking.id,
+            'expired',
+            now,
+          );
+        const offers: AllocatedWaitlistOffer[] = [];
         for (const item of expiredItems) {
-          await this.waitlistService.allocateFromRelease(
+          const allocation = await this.waitlistService.allocateFromRelease(
             tx,
             item.ticketTypeId,
             item.quantity,
             { now, source: 'reserved' },
           );
+          offers.push(...allocation.allocatedOffers);
         }
-        throw new ConflictException('Booking reservation has expired');
+        allocatedOffers = offers;
+        return { expired: true as const };
       }
 
       const [pendingPayment] = await tx
@@ -267,6 +280,20 @@ export class PaymentsService {
       return { bookingId: booking.id, status: 'confirmed' as const };
     });
 
+    if ('expired' in result && result.expired) {
+      if (expiredOfferMeta) {
+        await this.waitlistNotificationService.dispatchExpiryNotifications([
+          expiredOfferMeta,
+        ]);
+      }
+      if (allocatedOffers.length > 0) {
+        await this.waitlistNotificationService.dispatchOfferNotifications(
+          allocatedOffers,
+        );
+      }
+      throw new ConflictException('Booking reservation has expired');
+    }
+
     if (confirmedBookingId) {
       await this.ticketsService.sendBookingConfirmationEmail(
         confirmedBookingId,
@@ -301,6 +328,8 @@ export class PaymentsService {
     const eventType = payload.event ?? 'unknown';
 
     let confirmedBookingId: string | null = null;
+    let webhookExpiredOffer: ExpiredOfferMeta | null = null;
+    let webhookAllocatedOffers: AllocatedWaitlistOffer[] = [];
 
     const outcome = await this.database.db.transaction(async (tx) => {
       const [insertedEvent] = await tx
@@ -412,19 +441,24 @@ export class PaymentsService {
             .set({ status: 'expired' })
             .where(eq(bookings.id, lockedBooking.id));
 
-          await this.waitlistService.markStatusForOfferedBooking(
-            tx,
-            lockedBooking.id,
-            'expired',
-          );
+          webhookExpiredOffer =
+            await this.waitlistService.markStatusForOfferedBooking(
+              tx,
+              lockedBooking.id,
+              'expired',
+              now,
+            );
+          const offers: AllocatedWaitlistOffer[] = [];
           for (const item of expiredItems) {
-            await this.waitlistService.allocateFromRelease(
+            const allocation = await this.waitlistService.allocateFromRelease(
               tx,
               item.ticketTypeId,
               item.quantity,
               { now, source: 'reserved' },
             );
+            offers.push(...allocation.allocatedOffers);
           }
+          webhookAllocatedOffers = offers;
 
           await tx
             .update(payments)
@@ -526,6 +560,17 @@ export class PaymentsService {
       await markWebhook('ignored', `Unhandled event type: ${eventType}`);
       return { received: true, status: 'ignored' };
     });
+
+    if (webhookExpiredOffer) {
+      await this.waitlistNotificationService.dispatchExpiryNotifications([
+        webhookExpiredOffer,
+      ]);
+    }
+    if (webhookAllocatedOffers.length > 0) {
+      await this.waitlistNotificationService.dispatchOfferNotifications(
+        webhookAllocatedOffers,
+      );
+    }
 
     if (confirmedBookingId) {
       await this.ticketsService.sendBookingConfirmationEmail(

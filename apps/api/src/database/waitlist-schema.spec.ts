@@ -95,9 +95,11 @@ describe('waitlist_entries Drizzle schema definition', () => {
       readFileSync(resolve(drizzleDir, 'meta/_journal.json'), 'utf8'),
     ) as { entries: Array<{ idx: number; tag: string }> };
 
-    const latest = journal.entries.at(-1);
-    expect(latest?.idx).toBe(20);
-    expect(latest?.tag).toBe('0020_stale_iron_patriot');
+    const waitlistMigration = journal.entries.find(
+      (entry) => entry.tag === '0020_stale_iron_patriot',
+    );
+    expect(waitlistMigration?.idx).toBe(20);
+    expect(waitlistMigration?.tag).toBe('0020_stale_iron_patriot');
 
     const sqlContent = readFileSync(
       resolve(drizzleDir, '0020_stale_iron_patriot.sql'),

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { DatabaseService } from '../database/database.service.js';
 import { WaitlistExpiryService } from './waitlist-expiry.service.js';
+import type { WaitlistNotificationService } from './waitlist-notification.service.js';
 import type { WaitlistService } from './waitlist.service.js';
 
 function createChain<T>(result: T) {
@@ -32,12 +33,29 @@ function createMocks() {
     ),
   };
   const allocateFromRelease = vi.fn();
+  const dispatchExpiryNotifications = vi.fn().mockResolvedValue(undefined);
+  const dispatchOfferNotifications = vi.fn().mockResolvedValue(undefined);
   const databaseService = { db } as unknown as DatabaseService;
   const waitlistService = {
     allocateFromRelease,
   } as unknown as WaitlistService;
-  const service = new WaitlistExpiryService(databaseService, waitlistService);
-  return { service, db, tx, allocateFromRelease };
+  const waitlistNotificationService = {
+    dispatchExpiryNotifications,
+    dispatchOfferNotifications,
+  } as unknown as WaitlistNotificationService;
+  const service = new WaitlistExpiryService(
+    databaseService,
+    waitlistService,
+    waitlistNotificationService,
+  );
+  return {
+    service,
+    db,
+    tx,
+    allocateFromRelease,
+    dispatchExpiryNotifications,
+    dispatchOfferNotifications,
+  };
 }
 
 describe('WaitlistExpiryService', () => {

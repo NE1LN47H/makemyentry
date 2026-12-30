@@ -2,7 +2,12 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { bookingItems, bookings } from '@makemyentry/database';
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
-import { WaitlistService } from '../waitlist/waitlist.service.js';
+import { WaitlistNotificationService } from '../waitlist/waitlist-notification.service.js';
+import {
+  type AllocatedWaitlistOffer,
+  type ExpiredOfferMeta,
+  WaitlistService,
+} from '../waitlist/waitlist.service.js';
 
 @Injectable()
 export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
@@ -12,6 +17,7 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly databaseService: DatabaseService,
     private readonly waitlistService: WaitlistService,
+    private readonly waitlistNotificationService: WaitlistNotificationService,
   ) {}
 
   onModuleInit(): void {
@@ -36,14 +42,18 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
   }
 
   async releaseExpiredBooking(bookingId: string, now = new Date()): Promise<boolean> {
-    return this.databaseService.db.transaction(async (tx) => {
+    const outcome = await this.databaseService.db.transaction(async (tx) => {
       // Non-blocking lock prevents concurrent BookingExpiryService and
       // WaitlistExpiryService workers from blocking or double-releasing.
       const lockedRows = await tx.execute<{ id: string }>(
         sql`SELECT id FROM bookings WHERE id = ${bookingId} AND status = 'pending' AND expires_at <= ${now} FOR UPDATE SKIP LOCKED`,
       );
       if (lockedRows.length === 0) {
-        return false;
+        return {
+          released: false,
+          expiredOffer: null as ExpiredOfferMeta | null,
+          allocatedOffers: [] as AllocatedWaitlistOffer[],
+        };
       }
 
       const [expired] = await tx
@@ -59,14 +69,20 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
         .returning({ id: bookings.id });
 
       if (!expired) {
-        return false;
+        return {
+          released: false,
+          expiredOffer: null as ExpiredOfferMeta | null,
+          allocatedOffers: [] as AllocatedWaitlistOffer[],
+        };
       }
 
-      await this.waitlistService.markStatusForOfferedBooking(
-        tx,
-        bookingId,
-        'expired',
-      );
+      const expiredOffer =
+        await this.waitlistService.markStatusForOfferedBooking(
+          tx,
+          bookingId,
+          'expired',
+          now,
+        );
 
       const items = await tx
         .select({
@@ -77,16 +93,33 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
         .where(eq(bookingItems.bookingId, bookingId))
         .orderBy(asc(bookingItems.ticketTypeId));
 
+      const allocatedOffers: AllocatedWaitlistOffer[] = [];
       for (const item of items) {
-        await this.waitlistService.allocateFromRelease(
+        const allocation = await this.waitlistService.allocateFromRelease(
           tx,
           item.ticketTypeId,
           item.quantity,
           { now, source: 'reserved' },
         );
+        allocatedOffers.push(...allocation.allocatedOffers);
       }
-      return true;
+      return { released: true, expiredOffer, allocatedOffers };
     });
+
+    if (outcome.released) {
+      if (outcome.expiredOffer) {
+        await this.waitlistNotificationService.dispatchExpiryNotifications([
+          outcome.expiredOffer,
+        ]);
+      }
+      if (outcome.allocatedOffers.length > 0) {
+        await this.waitlistNotificationService.dispatchOfferNotifications(
+          outcome.allocatedOffers,
+        );
+      }
+    }
+
+    return outcome.released;
   }
 
   async releaseExpiredBookings(now = new Date()): Promise<number> {
