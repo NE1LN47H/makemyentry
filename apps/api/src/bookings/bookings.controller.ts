@@ -49,4 +49,17 @@ export class BookingsController {
     );
     return { booking, items: booking.items };
   }
+
+  @Post(':bookingId/cancel')
+  @HttpCode(HttpStatus.OK)
+  async cancel(
+    @CurrentUser() currentUser: AuthenticatedUser,
+    @Param('bookingId', new ParseUUIDPipe()) bookingId: string,
+  ) {
+    const booking = await this.bookingsService.cancelForUser(
+      currentUser.userId,
+      bookingId,
+    );
+    return { booking };
+  }
 }

@@ -1,8 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { bookingItems, bookings } from '@makemyentry/database';
-import { and, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, lte } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service.js';
-import { InventoryService } from '../ticket-types/inventory.service.js';
+import { WaitlistService } from '../waitlist/waitlist.service.js';
 
 @Injectable()
 export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
@@ -11,7 +11,7 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly databaseService: DatabaseService,
-    private readonly inventoryService: InventoryService,
+    private readonly waitlistService: WaitlistService,
   ) {}
 
   onModuleInit(): void {
@@ -53,15 +53,29 @@ export class BookingExpiryService implements OnModuleInit, OnModuleDestroy {
         return false;
       }
 
+      await this.waitlistService.markStatusForOfferedBooking(
+        tx,
+        bookingId,
+        'expired',
+      );
+
       const items = await tx
         .select({
           ticketTypeId: bookingItems.ticketTypeId,
           quantity: bookingItems.quantity,
         })
         .from(bookingItems)
-        .where(eq(bookingItems.bookingId, bookingId));
+        .where(eq(bookingItems.bookingId, bookingId))
+        .orderBy(asc(bookingItems.ticketTypeId));
 
-      await this.inventoryService.releaseReserved(tx, items);
+      for (const item of items) {
+        await this.waitlistService.allocateFromRelease(
+          tx,
+          item.ticketTypeId,
+          item.quantity,
+          { now, source: 'reserved' },
+        );
+      }
       return true;
     });
   }

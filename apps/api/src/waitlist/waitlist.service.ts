@@ -6,15 +6,53 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  bookingItems,
+  bookings,
   events,
   organizers,
   ticketTypes,
   waitlistEntries,
 } from '@makemyentry/database';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
 import { hashOpaqueToken } from '../auth/auth.constants.js';
 import { DatabaseService } from '../database/database.service.js';
+import type { DbTransaction } from '../ticket-types/inventory.service.js';
 import type { JoinWaitlistDto } from './dto/join-waitlist.dto.js';
+
+export const WAITLIST_OFFER_TTL_MS = 10 * 60 * 1000;
+
+export function generateWaitlistBookingReference(): string {
+  const year = new Date().getUTCFullYear();
+  const code = randomBytes(4).toString('hex').toUpperCase();
+  return `MME-${year}-${code}`;
+}
+
+export interface AllocatedWaitlistOffer {
+  waitlistEntryId: string;
+  userId: string;
+  eventId: string;
+  eventTitle: string;
+  eventStartsAt: Date;
+  eventTimezone: string;
+  ticketTypeId: string;
+  ticketTypeName: string;
+  quantity: number;
+  priceInPaise: number;
+  bookingId: string;
+  bookingReference: string;
+  offerExpiresAt: Date;
+}
+
+export interface AllocateFromReleaseOptions {
+  now?: Date;
+  source?: 'reserved' | 'sold';
+}
+
+export interface AllocateFromReleaseResult {
+  allocatedOffers: AllocatedWaitlistOffer[];
+  returnedToPublic: number;
+}
 
 export type WaitlistStatus =
   | 'waiting'
@@ -49,6 +87,7 @@ export interface WaitlistEntryResponse {
   status: WaitlistStatus;
   queuePosition: number | null;
   offerExpiresAt: string | null;
+  offeredBookingId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -61,6 +100,7 @@ export interface WaitlistLeaveResponse {
   status: WaitlistStatus;
   queuePosition: null;
   offerExpiresAt: string | null;
+  offeredBookingId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -71,6 +111,7 @@ interface WaitlistListRow extends Record<string, unknown> {
   status: WaitlistStatus;
   queue_position: number | null;
   offer_expires_at: Date | string | null;
+  offered_booking_id: string | null;
   created_at: Date | string;
   updated_at: Date | string;
   event_id: string;
@@ -279,6 +320,7 @@ export class WaitlistService {
         offerExpiresAt: created.offerExpiresAt
           ? created.offerExpiresAt.toISOString()
           : null,
+        offeredBookingId: created.offeredBookingId ?? null,
         createdAt: created.createdAt.toISOString(),
         updatedAt: created.updatedAt.toISOString(),
       };
@@ -337,6 +379,7 @@ export class WaitlistService {
         offerExpiresAt: cancelled.offerExpiresAt
           ? cancelled.offerExpiresAt.toISOString()
           : null,
+        offeredBookingId: cancelled.offeredBookingId ?? null,
         createdAt: cancelled.createdAt.toISOString(),
         updatedAt: cancelled.updatedAt.toISOString(),
       };
@@ -373,6 +416,7 @@ export class WaitlistService {
         we.status,
         CASE WHEN we.status = 'waiting' THEN wp.queue_position ELSE NULL END AS queue_position,
         we.offer_expires_at,
+        we.offered_booking_id,
         we.created_at,
         we.updated_at,
         e.id AS event_id,
@@ -432,8 +476,271 @@ export class WaitlistService {
           ? Number(row.queue_position)
           : null,
       offerExpiresAt: toNullableIsoString(row.offer_expires_at),
+      offeredBookingId: row.offered_booking_id ?? null,
       createdAt: toIsoString(row.created_at),
       updatedAt: toIsoString(row.updated_at),
     }));
+  }
+
+  /**
+   * Returns the configured cutoff (in minutes before event start) after which
+   * waitlist offers stop being allocated and released seats return directly to
+   * the public pool. Defaults to 0 (stop once the event has started).
+   */
+  getAllocationCutoffMinutes(): number {
+    const raw = process.env.WAITLIST_ALLOCATION_CUTOFF_MINUTES;
+    if (!raw) {
+      return 0;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return 0;
+    }
+    return parsed;
+  }
+
+  /**
+   * Atomically allocates released ticket inventory to eligible FIFO waitlist
+   * entries inside the caller's PostgreSQL transaction.
+   *
+   * Lock ordering (matches BookingsService & PaymentsService to avoid deadlocks):
+   *   1. bookings (locked by caller when cancelling/expiring a booking)
+   *   2. ticket_types (SELECT ... FOR UPDATE here)
+   *   3. waitlist_entries (SELECT ... FOR UPDATE SKIP LOCKED here)
+   *
+   * When `source === 'reserved'` (default), seats offered to the waitlist stay in
+   * `ticket_types.quantity_reserved` so they are never visible to public buyers
+   * during the 10-minute offer window; only unmatched seats are decremented from
+   * `quantity_reserved`.
+   *
+   * When `source === 'sold'`, `releasedQty` is subtracted from `quantity_sold`
+   * and only the matched portion is added to `quantity_reserved`.
+   */
+  async allocateFromRelease(
+    tx: DbTransaction,
+    ticketTypeId: string,
+    releasedQty: number,
+    options: AllocateFromReleaseOptions = {},
+  ): Promise<AllocateFromReleaseResult> {
+    if (!Number.isInteger(releasedQty) || releasedQty <= 0) {
+      return { allocatedOffers: [], returnedToPublic: 0 };
+    }
+
+    const now = options.now ?? new Date();
+    const source = options.source ?? 'reserved';
+
+    const [ticketType] = await tx
+      .select()
+      .from(ticketTypes)
+      .where(eq(ticketTypes.id, ticketTypeId))
+      .for('update')
+      .limit(1);
+
+    if (!ticketType) {
+      return { allocatedOffers: [], returnedToPublic: 0 };
+    }
+
+    const [eventRow] = await tx
+      .select({
+        id: events.id,
+        title: events.title,
+        startsAt: events.startsAt,
+        timezone: events.timezone,
+        status: events.status,
+      })
+      .from(events)
+      .where(eq(events.id, ticketType.eventId))
+      .limit(1);
+
+    const cutoffMs = this.getAllocationCutoffMinutes() * 60_000;
+    const isPastCutoff =
+      !eventRow ||
+      eventRow.status !== 'published' ||
+      now.getTime() >= eventRow.startsAt.getTime() - cutoffMs;
+    const isTierIneligible =
+      ticketType.status === 'paused' ||
+      (ticketType.salesEndAt !== null && ticketType.salesEndAt <= now);
+
+    if (isPastCutoff || isTierIneligible) {
+      await this.applyReleasedInventoryAdjustment(
+        tx,
+        ticketTypeId,
+        releasedQty,
+        0,
+        source,
+      );
+      return { allocatedOffers: [], returnedToPublic: releasedQty };
+    }
+
+    let remainingQty = releasedQty;
+    const allocatedOffers: AllocatedWaitlistOffer[] = [];
+    const offerExpiresAt = new Date(now.getTime() + WAITLIST_OFFER_TTL_MS);
+
+    while (remainingQty > 0) {
+      const [candidate] = await tx
+        .select()
+        .from(waitlistEntries)
+        .where(
+          and(
+            eq(waitlistEntries.ticketTypeId, ticketTypeId),
+            eq(waitlistEntries.status, 'waiting'),
+            sql`${waitlistEntries.quantity} <= ${remainingQty}`,
+          ),
+        )
+        .orderBy(asc(waitlistEntries.createdAt), asc(waitlistEntries.id))
+        .limit(1)
+        .for('update', { skipLocked: true });
+
+      if (!candidate) {
+        break;
+      }
+
+      const unitPriceInPaise = ticketType.priceInPaise;
+      const totalPriceInPaise = candidate.quantity * unitPriceInPaise;
+      const bookingReference = generateWaitlistBookingReference();
+
+      const [offerBooking] = await tx
+        .insert(bookings)
+        .values({
+          bookingReference,
+          userId: candidate.userId,
+          eventId: eventRow.id,
+          status: 'pending',
+          subtotalInPaise: totalPriceInPaise,
+          totalInPaise: totalPriceInPaise,
+          currency: 'INR',
+          expiresAt: offerExpiresAt,
+        })
+        .returning({ id: bookings.id, bookingReference: bookings.bookingReference });
+
+      await tx.insert(bookingItems).values({
+        bookingId: offerBooking.id,
+        ticketTypeId: ticketType.id,
+        quantity: candidate.quantity,
+        unitPriceInPaise,
+        totalPriceInPaise,
+      });
+
+      await tx
+        .update(waitlistEntries)
+        .set({
+          status: 'offered',
+          offerExpiresAt,
+          offeredBookingId: offerBooking.id,
+        })
+        .where(eq(waitlistEntries.id, candidate.id));
+
+      remainingQty -= candidate.quantity;
+      allocatedOffers.push({
+        waitlistEntryId: candidate.id,
+        userId: candidate.userId,
+        eventId: eventRow.id,
+        eventTitle: eventRow.title,
+        eventStartsAt: eventRow.startsAt,
+        eventTimezone: eventRow.timezone,
+        ticketTypeId: ticketType.id,
+        ticketTypeName: ticketType.name,
+        quantity: candidate.quantity,
+        priceInPaise: unitPriceInPaise,
+        bookingId: offerBooking.id,
+        bookingReference: offerBooking.bookingReference,
+        offerExpiresAt,
+      });
+    }
+
+    const allocatedQty = releasedQty - remainingQty;
+    await this.applyReleasedInventoryAdjustment(
+      tx,
+      ticketTypeId,
+      releasedQty,
+      allocatedQty,
+      source,
+    );
+
+    return {
+      allocatedOffers,
+      returnedToPublic: remainingQty,
+    };
+  }
+
+  private async applyReleasedInventoryAdjustment(
+    tx: DbTransaction,
+    ticketTypeId: string,
+    releasedQty: number,
+    allocatedQty: number,
+    source: 'reserved' | 'sold',
+  ): Promise<void> {
+    if (source === 'reserved') {
+      const returnToPublic = releasedQty - allocatedQty;
+      if (returnToPublic > 0) {
+        await tx
+          .update(ticketTypes)
+          .set({
+            quantityReserved: sql`GREATEST(0, ${ticketTypes.quantityReserved} - ${returnToPublic})`,
+          })
+          .where(eq(ticketTypes.id, ticketTypeId));
+      }
+      return;
+    }
+
+    await tx
+      .update(ticketTypes)
+      .set({
+        quantitySold: sql`GREATEST(0, ${ticketTypes.quantitySold} - ${releasedQty})`,
+        quantityReserved: sql`${ticketTypes.quantityReserved} + ${allocatedQty}`,
+      })
+      .where(eq(ticketTypes.id, ticketTypeId));
+  }
+
+  /**
+   * Transitions an offered waitlist entry linked to `bookingId` to `claimed`
+   * when payment on that booking completes. Safe/idempotent if the booking was
+   * not created from a waitlist offer or was already claimed.
+   */
+  async markClaimedForBooking(
+    tx: DbTransaction,
+    bookingId: string,
+  ): Promise<boolean> {
+    const [updated] = await tx
+      .update(waitlistEntries)
+      .set({
+        status: 'claimed',
+        offerExpiresAt: null,
+      })
+      .where(
+        and(
+          eq(waitlistEntries.offeredBookingId, bookingId),
+          eq(waitlistEntries.status, 'offered'),
+        ),
+      )
+      .returning({ id: waitlistEntries.id });
+
+    return Boolean(updated);
+  }
+
+  /**
+   * Transitions an offered waitlist entry linked to `bookingId` to `cancelled`
+   * or `expired` when the associated pending offer booking is cancelled/expired.
+   */
+  async markStatusForOfferedBooking(
+    tx: DbTransaction,
+    bookingId: string,
+    status: 'cancelled' | 'expired',
+  ): Promise<boolean> {
+    const [updated] = await tx
+      .update(waitlistEntries)
+      .set({
+        status,
+        offerExpiresAt: null,
+      })
+      .where(
+        and(
+          eq(waitlistEntries.offeredBookingId, bookingId),
+          eq(waitlistEntries.status, 'offered'),
+        ),
+      )
+      .returning({ id: waitlistEntries.id });
+
+    return Boolean(updated);
   }
 }

@@ -171,6 +171,7 @@ describe('WaitlistService', () => {
       status: 'waiting',
       queuePosition: 3,
       offerExpiresAt: null,
+      offeredBookingId: null,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     });
@@ -369,6 +370,7 @@ describe('WaitlistService', () => {
         status: 'offered',
         queue_position: 1,
         offer_expires_at: offerExpiry,
+        offered_booking_id: 'booking-1',
         created_at: now,
         updated_at: now,
         event_id: 'event-1',
@@ -390,6 +392,7 @@ describe('WaitlistService', () => {
         status: 'waiting',
         queue_position: 2,
         offer_expires_at: null,
+        offered_booking_id: null,
         created_at: now,
         updated_at: now,
         event_id: 'event-1',
@@ -413,7 +416,177 @@ describe('WaitlistService', () => {
     expect(entries).toHaveLength(2);
     expect(entries[0].queuePosition).toBeNull();
     expect(entries[0].offerExpiresAt).toBe(offerExpiry.toISOString());
+    expect(entries[0].offeredBookingId).toBe('booking-1');
     expect(entries[1].queuePosition).toBe(2);
     expect(entries[1].offerExpiresAt).toBeNull();
+    expect(entries[1].offeredBookingId).toBeNull();
+  });
+
+  it('allocates best-fit FIFO offers, keeps offered seats reserved, and returns unmatched remainder', async () => {
+    const { databaseService, tx } = createMockDb();
+    const offerBaseNow = new Date('2026-12-30T10:00:00.000Z');
+    const eventRow = {
+      id: 'event-1',
+      title: 'Concert',
+      startsAt: new Date('2027-01-10T10:00:00.000Z'),
+      timezone: 'Asia/Kolkata',
+      status: 'published',
+    };
+    const ttRow = {
+      ...baseTicketType,
+      priceInPaise: 75000,
+      quantity: 10,
+      quantitySold: 7,
+      quantityReserved: 3,
+      salesEndAt: null,
+    };
+
+    const waitingEntry2 = {
+      id: 'wl-2',
+      eventId: 'event-1',
+      ticketTypeId: 'tt-1',
+      userId: 'user-2',
+      quantity: 2,
+      status: 'waiting' as const,
+      createdAt: new Date('2026-12-30T09:05:00.000Z'),
+    };
+
+    tx.select
+      .mockReturnValueOnce(createQueryChain([ttRow]))
+      .mockReturnValueOnce(createQueryChain([eventRow]))
+      .mockReturnValueOnce(
+        Object.assign(createQueryChain([]), {
+          orderBy: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({
+              for: vi.fn().mockResolvedValue([waitingEntry2]),
+            }),
+          }),
+        }),
+      )
+      .mockReturnValueOnce(
+        Object.assign(createQueryChain([]), {
+          orderBy: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({
+              for: vi.fn().mockResolvedValue([]),
+            }),
+          }),
+        }),
+      );
+
+    tx.insert
+      .mockReturnValueOnce({
+        values: vi.fn().mockReturnValue({
+          returning: vi
+            .fn()
+            .mockResolvedValue([
+              { id: 'offer-bk-1', bookingReference: 'MME-2026-ABCD1234' },
+            ]),
+        }),
+      })
+      .mockReturnValueOnce({
+        values: vi.fn().mockResolvedValue(undefined),
+      });
+
+    const updateWhere = vi.fn().mockResolvedValue(undefined);
+    tx.update.mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: updateWhere,
+      }),
+    });
+
+    const service = new WaitlistService(databaseService);
+    const result = await service.allocateFromRelease(
+      tx as never,
+      'tt-1',
+      3,
+      { now: offerBaseNow, source: 'reserved' },
+    );
+
+    expect(result.allocatedOffers).toHaveLength(1);
+    expect(result.returnedToPublic).toBe(1);
+    expect(result.allocatedOffers[0]).toMatchObject({
+      waitlistEntryId: 'wl-2',
+      userId: 'user-2',
+      bookingId: 'offer-bk-1',
+      quantity: 2,
+      priceInPaise: 75000,
+    });
+    expect(result.allocatedOffers[0]?.offerExpiresAt.toISOString()).toBe(
+      new Date(offerBaseNow.getTime() + 10 * 60 * 1000).toISOString(),
+    );
+    // Called twice: once to mark waitlist entry 'offered', once to return 1 unmatched seat
+    expect(tx.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops allocating inside the configured event-start cutoff window and returns all seats to public pool', async () => {
+    const previousCutoff = process.env.WAITLIST_ALLOCATION_CUTOFF_MINUTES;
+    process.env.WAITLIST_ALLOCATION_CUTOFF_MINUTES = '60';
+    try {
+      const { databaseService, tx } = createMockDb();
+      const nearStartNow = new Date('2027-01-10T09:30:00.000Z');
+      tx.select
+        .mockReturnValueOnce(createQueryChain([baseTicketType]))
+        .mockReturnValueOnce(
+          createQueryChain([
+            {
+              id: 'event-1',
+              title: 'Concert',
+              startsAt: new Date('2027-01-10T10:00:00.000Z'),
+              timezone: 'Asia/Kolkata',
+              status: 'published',
+            },
+          ]),
+        );
+      tx.update.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(undefined),
+        }),
+      });
+
+      const service = new WaitlistService(databaseService);
+      const result = await service.allocateFromRelease(tx as never, 'tt-1', 2, {
+        now: nearStartNow,
+      });
+
+      expect(result.allocatedOffers).toEqual([]);
+      expect(result.returnedToPublic).toBe(2);
+      expect(tx.insert).not.toHaveBeenCalled();
+      expect(tx.update).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previousCutoff === undefined) {
+        delete process.env.WAITLIST_ALLOCATION_CUTOFF_MINUTES;
+      } else {
+        process.env.WAITLIST_ALLOCATION_CUTOFF_MINUTES = previousCutoff;
+      }
+    }
+  });
+
+  it('returns immediately when releasedQty <= 0 and supports markClaimedForBooking', async () => {
+    const { databaseService, tx } = createMockDb();
+    const service = new WaitlistService(databaseService);
+
+    const noop = await service.allocateFromRelease(tx as never, 'tt-1', 0);
+    expect(noop).toEqual({ allocatedOffers: [], returnedToPublic: 0 });
+    expect(tx.select).not.toHaveBeenCalled();
+
+    tx.update.mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([{ id: 'wl-1' }]),
+        }),
+      }),
+    });
+    expect(await service.markClaimedForBooking(tx as never, 'bk-1')).toBe(true);
+
+    tx.update.mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          returning: vi.fn().mockResolvedValue([]),
+        }),
+      }),
+    });
+    expect(await service.markClaimedForBooking(tx as never, 'bk-none')).toBe(
+      false,
+    );
   });
 });
