@@ -6,15 +6,21 @@ import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } f
 import {
   ArrowLeft,
   Calendar,
+  Clock,
   KeyRound,
   MapPin,
   Minus,
   Plus,
   Ticket,
+  Users,
 } from 'lucide-react';
 import { AppShell } from '../../../components/app-shell';
 import { useAuth } from '../../../components/auth-provider';
 import { EventDetailSkeleton } from '../../../components/skeletons';
+import {
+  formatCountdownMmSs,
+  useWaitlistCountdown,
+} from '../../../components/waitlist-countdown';
 import {
   ApiError,
   apiFetch,
@@ -23,7 +29,51 @@ import {
   formatInr,
   type PublicEvent,
   type TicketTypeItem,
+  type WaitlistEntry,
 } from '../../../lib/api';
+
+function OfferClaimBanner({
+  entry,
+  onExpire,
+}: {
+  entry: WaitlistEntry;
+  onExpire: () => void;
+}) {
+  const secondsLeft = useWaitlistCountdown(entry.offerExpiresAt, onExpire);
+  const expired = Boolean(entry.offerExpiresAt) && secondsLeft === 0;
+
+  if (expired || !entry.offeredBookingId) {
+    return (
+      <div className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+        Your waitlist offer expired. Refreshing availability...
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="mt-4 rounded-2xl bg-obsidian text-white dark:bg-[#090F0B] border border-mint/50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center gap-2.5 text-xs font-semibold">
+        <Clock className="w-4 h-4 text-mint shrink-0" />
+        <span className="tabular-nums">
+          Ticket Available — Claim in{' '}
+          <span className="text-mint font-bold">
+            {formatCountdownMmSs(secondsLeft)}
+          </span>{' '}
+          ({entry.quantity} {entry.quantity === 1 ? 'ticket' : 'tickets'})
+        </span>
+      </div>
+      <Link
+        href={`/checkout/${entry.offeredBookingId}`}
+        className="inline-flex items-center justify-center rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-4 py-2 text-xs transition-colors shrink-0"
+      >
+        Claim &amp; Pay
+      </Link>
+    </div>
+  );
+}
 
 function EventDetailContent() {
   const { eventId } = useParams<{ eventId: string }>();
@@ -37,8 +87,61 @@ function EventDetailContent() {
   const [accessCode, setAccessCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [waitlistQty, setWaitlistQty] = useState<Record<string, number>>({});
+  const [waitlistEntries, setWaitlistEntries] = useState<WaitlistEntry[]>([]);
+  const [waitlistBusyId, setWaitlistBusyId] = useState<string | null>(null);
+  const [waitlistMessage, setWaitlistMessage] = useState<string | null>(null);
+  const [loadedAtMs, setLoadedAtMs] = useState<number>(() => Date.now());
   const [selectedTierId, setSelectedTierId] = useState<string | null>(null);
   const [bookingLoading, setBookingLoading] = useState(false);
+
+  const loadWaitlist = useCallback(async () => {
+    if (!user) {
+      setWaitlistEntries([]);
+      return;
+    }
+    try {
+      const data = await apiFetch<{ entries: WaitlistEntry[] }>('/waitlist/me');
+      setWaitlistEntries(data.entries ?? []);
+      setLoadedAtMs(Date.now());
+    } catch {
+      // Keep event page usable even if waitlist status fetch fails
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void (async () => {
+      try {
+        const data = await apiFetch<{ entries: WaitlistEntry[] }>(
+          '/waitlist/me',
+        );
+        if (!active) return;
+        setWaitlistEntries(data.entries ?? []);
+        setLoadedAtMs(Date.now());
+      } catch {
+        // Keep event page usable even if waitlist status fetch fails
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const activeWaitlistByTier = useMemo(() => {
+    const map = new Map<string, WaitlistEntry>();
+    if (!user) return map;
+    for (const entry of waitlistEntries) {
+      if (
+        entry.event.id === eventId &&
+        (entry.status === 'waiting' || entry.status === 'offered')
+      ) {
+        map.set(entry.ticketType.id, entry);
+      }
+    }
+    return map;
+  }, [user, waitlistEntries, eventId]);
 
   const loadEvent = useCallback(
     async (code?: string) => {
@@ -177,6 +280,80 @@ function EventDetailContent() {
     }
   }
 
+  function adjustWaitlistQty(tier: TicketTypeItem, delta: number) {
+    const minOrder = Math.max(1, tier.minPerOrder || 1);
+    const maxOrder = Math.max(minOrder, tier.maxPerOrder || 4);
+    setWaitlistQty((prev) => {
+      const current = prev[tier.id] ?? minOrder;
+      const next = Math.max(minOrder, Math.min(maxOrder, current + delta));
+      return { ...prev, [tier.id]: next };
+    });
+  }
+
+  async function handleJoinWaitlist(tier: TicketTypeItem) {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (!event) return;
+    const minOrder = Math.max(1, tier.minPerOrder || 1);
+    const qty = waitlistQty[tier.id] ?? minOrder;
+
+    setWaitlistBusyId(tier.id);
+    setError(null);
+    setWaitlistMessage(null);
+    try {
+      const headers: Record<string, string> = {};
+      if (accessCode.trim()) {
+        headers['x-event-access-code'] = accessCode.trim();
+      }
+      const res = await apiFetch<{ entry: WaitlistEntry }>(
+        `/events/${event.id}/ticket-types/${tier.id}/waitlist`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            quantity: qty,
+            ...(accessCode.trim() ? { accessCode: accessCode.trim() } : {}),
+          }),
+        },
+      );
+      setWaitlistEntries((prev) => [
+        res.entry,
+        ...prev.filter((e) => e.id !== res.entry.id),
+      ]);
+      setWaitlistMessage(
+        `Joined the waitlist for ${tier.name} (Position #${res.entry.queuePosition ?? 1}).`,
+      );
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to join waitlist',
+      );
+    } finally {
+      setWaitlistBusyId(null);
+    }
+  }
+
+  async function handleLeaveWaitlist(tier: TicketTypeItem) {
+    if (!event) return;
+    setWaitlistBusyId(tier.id);
+    setError(null);
+    setWaitlistMessage(null);
+    try {
+      await apiFetch(`/events/${event.id}/ticket-types/${tier.id}/waitlist`, {
+        method: 'DELETE',
+      });
+      await loadWaitlist();
+      setWaitlistMessage(`Removed from the waitlist for ${tier.name}.`);
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'Unable to leave waitlist',
+      );
+    } finally {
+      setWaitlistBusyId(null);
+    }
+  }
+
   function handleUnlockSubmit(e: FormEvent) {
     e.preventDefault();
     void loadEvent(accessCode);
@@ -312,6 +489,12 @@ function EventDetailContent() {
                 </div>
               )}
 
+              {waitlistMessage && (
+                <div className="rounded-2xl bg-mint/20 border border-mint/50 px-4 py-3 text-sm text-ink dark:bg-mint/15">
+                  {waitlistMessage}
+                </div>
+              )}
+
               {tiers.length === 0 ? (
                 <div className="bg-surface rounded-3xl border border-line p-6 text-sm text-ink-muted">
                   Tickets are not on sale yet for this event.
@@ -319,12 +502,35 @@ function EventDetailContent() {
               ) : (
                 <div className="space-y-3">
                   {tiers.map((tier) => {
-                    const remaining = Math.max(
-                      0,
-                      tier.quantity - tier.quantityReserved - tier.quantitySold,
-                    );
+                    const remaining =
+                      typeof tier.available === 'number'
+                        ? Math.max(0, tier.available)
+                        : Math.max(
+                            0,
+                            tier.quantity -
+                              tier.quantityReserved -
+                              tier.quantitySold,
+                          );
                     const qty = quantities[tier.id] ?? 0;
                     const isSelected = selectedTierId === tier.id || qty > 0;
+                    const eventUpcoming =
+                      new Date(event.startsAt).getTime() > loadedAtMs;
+                    const salesEnded =
+                      tier.salesEndAt !== null &&
+                      new Date(tier.salesEndAt).getTime() <= loadedAtMs;
+                    const salesNotStarted =
+                      tier.salesStartAt !== null &&
+                      new Date(tier.salesStartAt).getTime() > loadedAtMs;
+                    const canWaitlist =
+                      remaining === 0 &&
+                      eventUpcoming &&
+                      tier.status !== 'paused' &&
+                      !salesEnded &&
+                      !salesNotStarted;
+                    const waitlistEntry = activeWaitlistByTier.get(tier.id);
+                    const desiredWlQty =
+                      waitlistQty[tier.id] ?? Math.max(1, tier.minPerOrder || 1);
+                    const isBusy = waitlistBusyId === tier.id;
 
                     return (
                       <div
@@ -338,11 +544,22 @@ function EventDetailContent() {
                       >
                         <div className="flex items-start justify-between gap-4">
                           <div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <Ticket
                                 className={`w-4 h-4 ${isSelected ? 'text-mint' : 'text-ink-muted'}`}
                               />
                               <h3 className="font-bold text-base">{tier.name}</h3>
+                              {remaining === 0 && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                    isSelected
+                                      ? 'bg-white/15 text-white'
+                                      : 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
+                                  }`}
+                                >
+                                  Sold Out
+                                </span>
+                              )}
                             </div>
                             <p
                               className={`text-xs mt-1 tabular-nums ${
@@ -366,40 +583,165 @@ function EventDetailContent() {
                             <div className="text-xl font-bold tabular-nums">
                               {formatInr(tier.priceInPaise)}
                             </div>
-                            <div
-                              className="flex items-center gap-2 mt-3 justify-end"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                disabled={qty === 0}
-                                onClick={() => adjustQty(tier, -1)}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors disabled:opacity-40 ${
-                                  isSelected
-                                    ? 'border-white/25 bg-white/10 text-white hover:bg-white/20'
-                                    : 'border-line bg-canvas text-ink hover:bg-surface-muted'
-                                }`}
+                            {remaining > 0 && (
+                              <div
+                                className="flex items-center gap-2 mt-3 justify-end"
+                                onClick={(e) => e.stopPropagation()}
                               >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="w-6 text-center text-sm font-bold tabular-nums">
-                                {qty}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={remaining === 0 || qty >= (tier.maxPerOrder || 10)}
-                                onClick={() => adjustQty(tier, 1)}
-                                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 ${
-                                  isSelected
-                                    ? 'bg-mint text-[#0D1510] hover:bg-mint-hover'
-                                    : 'bg-ink text-canvas hover:opacity-90'
-                                }`}
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                                <button
+                                  type="button"
+                                  disabled={qty === 0}
+                                  onClick={() => adjustQty(tier, -1)}
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors disabled:opacity-40 ${
+                                    isSelected
+                                      ? 'border-white/25 bg-white/10 text-white hover:bg-white/20'
+                                      : 'border-line bg-canvas text-ink hover:bg-surface-muted'
+                                  }`}
+                                >
+                                  <Minus className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="w-6 text-center text-sm font-bold tabular-nums">
+                                  {qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={qty >= (tier.maxPerOrder || 10)}
+                                  onClick={() => adjustQty(tier, 1)}
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 ${
+                                    isSelected
+                                      ? 'bg-mint text-[#0D1510] hover:bg-mint-hover'
+                                      : 'bg-ink text-canvas hover:opacity-90'
+                                  }`}
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
+
+                        {waitlistEntry?.status === 'offered' ? (
+                          <OfferClaimBanner
+                            entry={waitlistEntry}
+                            onExpire={() => void loadWaitlist()}
+                          />
+                        ) : waitlistEntry?.status === 'waiting' ? (
+                          <div
+                            className={`mt-4 pt-3.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                              isSelected ? 'border-white/15' : 'border-line'
+                            }`}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="flex items-center gap-2 text-xs font-semibold">
+                              <Users
+                                className={`w-4 h-4 ${isSelected ? 'text-mint' : 'text-ink-muted'}`}
+                              />
+                              <span className="tabular-nums">
+                                Waitlist #{waitlistEntry.queuePosition ?? '—'} ·{' '}
+                                {waitlistEntry.quantity}{' '}
+                                {waitlistEntry.quantity === 1
+                                  ? 'ticket'
+                                  : 'tickets'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleLeaveWaitlist(tier)}
+                              className={`rounded-full px-4 py-1.5 text-xs font-semibold border transition-colors disabled:opacity-50 ${
+                                isSelected
+                                  ? 'border-white/30 text-white hover:bg-white/10'
+                                  : 'border-line text-ink hover:bg-surface-muted'
+                              }`}
+                            >
+                              {isBusy ? 'Leaving...' : 'Leave Waitlist'}
+                            </button>
+                          </div>
+                        ) : canWaitlist ? (
+                          <div
+                            className={`mt-4 pt-3.5 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                              isSelected ? 'border-white/15' : 'border-line'
+                            }`}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {user ? (
+                              <>
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`text-xs ${
+                                      isSelected
+                                        ? 'text-white/75'
+                                        : 'text-ink-muted'
+                                    }`}
+                                  >
+                                    Qty
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Decrease waitlist quantity for ${tier.name}`}
+                                    disabled={
+                                      desiredWlQty <=
+                                      Math.max(1, tier.minPerOrder || 1)
+                                    }
+                                    onClick={() => adjustWaitlistQty(tier, -1)}
+                                    className={`w-7 h-7 rounded-full flex items-center justify-center border disabled:opacity-40 ${
+                                      isSelected
+                                        ? 'border-white/25 bg-white/10 text-white'
+                                        : 'border-line bg-canvas text-ink'
+                                    }`}
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span className="w-5 text-center text-xs font-bold tabular-nums">
+                                    {desiredWlQty}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Increase waitlist quantity for ${tier.name}`}
+                                    disabled={
+                                      desiredWlQty >=
+                                      Math.max(1, tier.maxPerOrder || 4)
+                                    }
+                                    onClick={() => adjustWaitlistQty(tier, 1)}
+                                    className={`w-7 h-7 rounded-full flex items-center justify-center border disabled:opacity-40 ${
+                                      isSelected
+                                        ? 'border-white/25 bg-white/10 text-white'
+                                        : 'border-line bg-canvas text-ink'
+                                    }`}
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleJoinWaitlist(tier)}
+                                  className="rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-4 py-2 text-xs transition-colors disabled:opacity-60"
+                                >
+                                  {isBusy ? 'Joining...' : 'Join Waitlist'}
+                                </button>
+                              </>
+                            ) : (
+                              <div className="flex items-center justify-between gap-3 w-full">
+                                <span
+                                  className={`text-xs ${
+                                    isSelected
+                                      ? 'text-white/75'
+                                      : 'text-ink-muted'
+                                  }`}
+                                >
+                                  Sold out — join the waitlist for releases.
+                                </span>
+                                <Link
+                                  href="/login"
+                                  className="rounded-full bg-mint hover:bg-mint-hover text-[#0D1510] font-semibold px-4 py-2 text-xs transition-colors shrink-0"
+                                >
+                                  Sign in to Join
+                                </Link>
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
                       </div>
                     );
                   })}
